@@ -42,7 +42,7 @@ inline bool nonvisual_only(Document original,Document edited) {
             auto equals=document.raw.find('=',at);
             auto key=equals<end?document.raw.substr(at,equals-at):std::string();
             bool form=WarriorNativeForms::key(key);
-            bool effect=key=="effects" || key=="aura" || key=="aurafrom" || key=="blast2_1colour" || key=="blast2_2colour" || key=="ultimatecolour" ||
+            bool effect=key=="effects" || key=="chargefrom" || key=="aura" || key=="aurafrom" || key=="blast2_1colour" || key=="blast2_2colour" || key=="ultimatecolour" ||
                 key=="blast1_1fx" || key=="blast1_2fx" || key=="blast2_1fx" || key=="blast2_2fx" || key=="ultimatefx";
             if(!form && !effect && document.raw.compare(at,6,"voice=") && document.raw.compare(at,6,"style="))result+=document.raw.substr(at,next-at);
             at=next;
@@ -139,8 +139,8 @@ inline bool publish(const fs::path &root,const std::vector<FileEdit> &files,
     for(const auto &file:files) {
         auto actual=fs::canonical(file.path,ec);
         auto folder=actual.parent_path();
-        bool refreshMarker=actual.filename()==".warrior_built" && (file.original.compare(0,12,"#warrior 47\n")==0 || file.original.compare(0,12,"#warrior 48\n")==0 || file.original.compare(0,12,"#warrior 49\n")==0 || file.original.compare(0,12,"#warrior 50\n")==0) &&
-            file.edited==std::string("#warrior 51\n")+file.original.substr(12);
+        bool refreshMarker=actual.filename()==".warrior_built" && (file.original.compare(0,12,"#warrior 47\n")==0 || file.original.compare(0,12,"#warrior 48\n")==0 || file.original.compare(0,12,"#warrior 49\n")==0 || file.original.compare(0,12,"#warrior 50\n")==0 || file.original.compare(0,12,"#warrior 51\n")==0) &&
+            file.edited==std::string("#warrior 52\n")+file.original.substr(12);
         if(file.portrait && folder.filename()=="pzs3us1")folder=folder.parent_path();
         if(ec || fs::is_symlink(file.path,ec) || ec || actual!=file.path ||
            folder.parent_path()!=mods || !seen.insert(actual).second ||

@@ -32,6 +32,36 @@ static void zw_page(s32 next){if(page==ZW_NAME_PAD)PortTbo_TextMode(0);page=next
 static void zw_info(char *message){Ps_Copy(notice,message,sizeof(notice));zw_page(ZW_NOTICE);}
 static s32 zw_count(void){s32 i,n=0;for(i=0;i<ZW_FIELD_COUNT;i++)if(zwFields[i].tab==tab && zw_native_editable(i))n++;return n+(tab==3 || tab==1);}
 static s32 zw_field(s32 at){s32 i;for(i=0;i<ZW_FIELD_COUNT;i++)if(zwFields[i].tab==tab && zw_native_editable(i) && at--==0)return i;return -1;}
+static const char *zw_help(s32 id) {
+    switch(id) {
+    case ZW_STYLE:return "Health, combat stats and ki rates; does not choose attacks.";
+    case ZW_MOVES:return "Punches, kicks and rush combos. Special attacks follow this donor unless replaced.";
+    case ZW_EFFECTS:return "Triangle ki-blast effects. L2 charging aura and body animation stay separate.";
+    case ZW_CHARGEFROM:return "Aura effect while holding L2. Default follows Melee moves, not Ki blasts.";
+    case ZW_ANIM_CHARGE:return "Body pose and movement while holding L2; does not choose the charging aura.";
+    case ZW_AURAFROM:return "Surrounding aura, body light and ki trails; L2 charging aura stays separate.";
+    case ZW_AURA:return "Shared aura/effect colour tint; does not choose an aura style or body animation.";
+    case ZW_ANIM_KI:return "Body animation when throwing Triangle ki blasts; projectile effects stay separate.";
+    case ZW_ANIM_MOVE:return "Movement animations; does not choose combat stats or special attacks.";
+    case ZW_ANIM_GRAB:return "Body animations for grabs and throws; special attacks stay separate.";
+    case ZW_ANIM_GUARD:return "Guard and defensive body animations; does not choose combat stats.";
+    case ZW_ANIM_INTRO:return "Character entrance body animation; special-attack cameras stay separate.";
+    case ZW_ANIM_VICTORY:return "Body animation played when the character wins.";
+    case ZW_ANIM_TAUNT:return "Body animation played when the character taunts.";
+    case ZW_STANCE:return "Standing body pose. Default follows Melee moves; a selected donor overrides it.";
+    case ZW_BLAST11:case ZW_BLAST12:case ZW_BLAST21:case ZW_BLAST22:case ZW_ULTIMATE:
+        return "Technique behavior and animation; its look and camera can be replaced separately.";
+    case ZW_CAM_B21:case ZW_CAM_B22:case ZW_CAM_ULT_IN:case ZW_CAM_ULT_LOOP:
+        return "Camera for this special attack; does not replace the technique or its effects.";
+    case ZW_BLAST11FX:case ZW_BLAST12FX:case ZW_BLAST21FX:case ZW_BLAST22FX:case ZW_ULTIMATEFX:
+        return "Visual effects for this special attack; its behavior and camera stay separate.";
+    case ZW_BLAST21COLOUR:case ZW_BLAST22COLOUR:case ZW_ULTIMATECOLOUR:
+        return "Colour tint for this special attack's effects; does not replace its behavior.";
+    case ZW_BLAST11NAME:case ZW_BLAST12NAME:case ZW_BLAST21NAME:case ZW_BLAST22NAME:case ZW_ULTIMATENAME:
+        return "Displayed special-attack name. Leave blank to use the technique's original name.";
+    default:return 0;
+    }
+}
 static void zw_read(s32 id,char *out,s32 size){out[0]=0;PortZwNative_Read(id,(u32)out,size);}
 static void zw_name(s32 id,char *out,s32 size){out[0]=0;PortZwNative_List(id,(u32)out,size,0);}
 static void zw_end(void){leaving=1;ColorFade_StartOut(0,0,0,15);}
@@ -313,7 +343,7 @@ static void zw_draw(void) {
                 if(!value[0])Ps_Copy(value,"100",sizeof(value));
                 Ps_Cat(value,"%",sizeof(value));
             }
-            Ps_Text(22,y+3,(char *)zwFields[id].label,.76f,112,i==row?1:2);
+            Ps_Text(22,y+3,(char *)zwFields[id].label,id==ZW_ANIM_CHARGE?.62f:.76f,112,i==row?1:2);
             Ps_Text(137,y+3,value[0]?value:"Default",.76f,157,2);
         }
         zw_name(warrior,heading,sizeof(heading));Ps_Heading(322,103,heading,1.1f,175,0x80);
@@ -321,6 +351,7 @@ static void zw_draw(void) {
         Ps_Text(324,153,"R stick: turn | L2 / R2: zoom",.52f,170,2);
         Ps_Prompt(0,"Change");Ps_Prompt(7,"Save all");Ps_Prompt(2,"Library");
         Ps_Copy(line,"L1 / R1: tabs. SELECT: playtest the saved character.",sizeof(line));
+        if(zw_help(zw_field(row)))Ps_Copy(line,zw_help(zw_field(row)),sizeof(line));
     }else if(page==ZW_CHOOSE || page==ZW_FORMS) {
         if(page==ZW_CHOOSE)Ps_Text(324,120,previewState==0 || previewState==1 || previewState==3?"Current design":previewState==-2?"Preview unavailable":"Updating selected design...",.67f,170,2);
         Ps_Heading(16,65,(char *)zwFields[field].label,1.2f,300,0x80);
@@ -346,10 +377,12 @@ static void zw_draw(void) {
         if(page==ZW_CHOOSE) {
             if(field==ZW_HEADSET)Ps_Cat(line," | Whole head replaces hair, head and face. Cross applies.",sizeof(line));
             else if(field==ZW_HEAD)Ps_Cat(line," | Skull and ears only; Hair and Face stay separate.",sizeof(line));
-            else if(field==ZW_EFFECTS)Ps_Copy(line,"Ki-blast and charge effects only; techniques keep their own effects.",sizeof(line));
+            else if(field==ZW_EFFECTS)Ps_Copy(line,"Triangle blast effects; L2 charging aura and body motion stay separate.",sizeof(line));
+            else if(field==ZW_CHARGEFROM)Ps_Copy(line,"L2 charging aura only; Default follows Melee moves, not Ki blasts.",sizeof(line));
             else if(field==ZW_ANIM_CHARGE)Ps_Copy(line,"Charge poses only; ki rates, aura and blast effects stay separate.",sizeof(line));
             else if(field==ZW_AURAFROM)Ps_Copy(line,"Aura flames, body light and ki trails; Default follows Melee moves.",sizeof(line));
             else Ps_Cat(line," | Cross applies the choice, then updates the preview.",sizeof(line));
+            if(zw_help(field))Ps_Copy(line,zw_help(field),sizeof(line));
         }
         Ps_Prompt(0,"Choose");Ps_Prompt(3,"Adjust");Ps_Prompt(2,"Cancel");
     }else if(page==ZW_NAME_PAD) {
