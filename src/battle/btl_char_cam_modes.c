@@ -5,6 +5,7 @@
 #include "battle/btl_seq.h"
 #include "battle/tag_options.h"
 #include "battle/tag_camera_controls.h"
+#include "battle/btl_camera_policy.h"
 #include "sys/pad.h"
 static f32 tagFreePitch[TAG_TEAM_CAPACITY];
 void TagCamera_Reset(void) { s32 i;for(i=0;i<TAG_TEAM_CAPACITY;i++)tagFreePitch[i]=0; }
@@ -518,6 +519,23 @@ void ChrCam_Update(ChrCamChr *chr) {
     f32 len;
     f32 rate;
 
+#ifdef PORT
+    s32 keepView=Battle_CameraBlock(chr->objId);
+    if(keepView) {
+        /* Keep the original cut's timer, flags and participant bookkeeping
+           advancing, but calculate the ordinary follow view for display. */
+        if(BtlChar_TestFlag(chr,0xCC)) {
+            if(BtlChar_TestPrevFlag(chr,0xD3))BtlChar_SetFlag(chr,0xD3);
+        }else if(ChrCam_IsCutActive(chr))ChrCam_CalcCut(chr,&eye,&rot,&target);
+        if(BtlChar_TestFlag(chr,5)) {
+            ChrCam_CalcLockOn(chr,&eye,&rot,&target);turn=1;
+        }else ChrCam_CalcFree(chr,&eye,&rot,&target);
+        keepBehind=1;
+        if(TagCamera_FreeLook(chr))keepBehind=0;
+        goto shake;
+    }
+#endif
+
     if (BtlChar_TestFlag(chr, 0xCC)) {
         Vec4_Copy(&eye, &chr->cam.pos);
         Vec4_Copy(&rot, &chr->cam.rot);
@@ -567,6 +585,9 @@ shake:
     if (BtlChar_TestPrevFlag(chr, 0xCE)) {
         smooth = 0;
     }
+#ifdef PORT
+    if(keepView)smooth=1; /* Cinematic snap flags must not snap the follow view. */
+#endif
     rate = ChrCam_GetRate(chr, &eye, &target);
     if (smooth) {
         Vec4_Lerp(&cam->eye, &eye, &cam->eye, rate);

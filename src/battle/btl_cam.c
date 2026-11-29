@@ -5,6 +5,7 @@
 #ifdef PORT
 #include "battle/btl_obj.h"
 #include "battle/stg_a.h" /* (script mods' camera: the stage) */
+#include "battle/btl_camera_policy.h"
 #endif
 #include "battle/btl_demo_cam.h"
 #include "sys/heap.h"
@@ -570,8 +571,7 @@ void BtlCam_UpdateView(s32 side) {
     s32 objId = BattleSide_GetObjId(TagTeam_Active() ? TagTeam_ViewActor(side) : side);
 
     if (TagTeam_Active()) {
-        extern s32 TagTeam_CameraActor(s32);
-        objId=BattleSide_GetObjId(TagTeam_CameraActor(TagTeam_ViewActor(side)));
+        objId=BattleSide_GetObjId(Battle_CameraViewActor(TagTeam_ViewActor(side)));
     }
 
     if (TagTeam_Active()) nativeSharedActor = -1;
@@ -614,8 +614,7 @@ void BtlCam_UpdateView(s32 side) {
     }
 #endif
     view->priority = BtlCharApi_HasCamPriority(objId);
-    extern s32 BtlCharApi_HasAuthoredCamera(s32);
-    if(TagTeam_Active() && !view->priority && !BtlCharApi_HasAuthoredCamera(objId)) {
+    if(TagTeam_Active() && (!view->priority || Battle_CameraBlock(objId)) && !Battle_CameraHasAuthored(objId)) {
         extern void BtlCharApi_GetNodePos(s32,s32,Vec4 *);
         Vec4 anchor,desired;
         extern f32 TagGiant_Camera(s32);
@@ -630,7 +629,7 @@ void BtlCam_UpdateView(s32 side) {
     BtlCam_BuildView(view, 1);
     if(TagTeam_Active()) {
         extern s32 DemoCam_ApplyFighter(s32,View *,Vec4 *);
-        DemoCam_ApplyFighter(TagTeam_CameraActor(TagTeam_ViewActor(side)),&view->view,&view->pos);
+        DemoCam_ApplyFighter(Battle_CameraViewActor(TagTeam_ViewActor(side)),&view->view,&view->pos);
     }
 }
 
@@ -639,18 +638,17 @@ void BtlCam_UpdateView(s32 side) {
    those final matrices before visibility/drawing, never against last frame's
    head/hair pose. Canonical targeting was already captured in UpdateView. */
 void BtlCam_UpdateCustomClearance(void) {
-    extern s32 BtlCharApi_HasAuthoredCamera(s32);
     BtlCamView *current;
     s32 i;
-    if (!gBtlCam || DemoCam_IsActive()) return;
+    if (!gBtlCam || (DemoCam_IsActive() && !DemoCam_CameraBlocked())) return;
     current=gBtlCam->cur;
     for (i=0;i<TagTeam_CameraCount();i++) {
         BtlCamView *view=battle_view(i);
-        s32 actor=TagTeam_Active()?TagTeam_CameraActor(TagTeam_ViewActor(i)):i;
+        s32 actor=TagTeam_Active()?Battle_CameraViewActor(TagTeam_ViewActor(i)):i;
         s32 objId=BattleSide_GetObjId(actor);
         Vec4 before=view->pos;
         if (!TagNet_Active() && !TagTeam_ViewVisible(i)) continue;
-        if (view->priority || BtlCharApi_HasAuthoredCamera(objId)) continue;
+        if ((view->priority && !Battle_CameraBlock(objId)) || Battle_CameraHasAuthored(objId)) continue;
         BtlCam_CustomClearance(view,objId);
         if (before.x!=view->pos.x || before.y!=view->pos.y || before.z!=view->pos.z)
             BtlCam_BuildView(view,view==current);
@@ -764,13 +762,16 @@ void BtlCam_SetLayout(s32 split, s32 apply) {
 }
 
 /* The view whose camera has the higher priority; on a tie the default view if the priority is > 0, else -1. */
-s32 BtlCam_GetPriorityView(void) {
+static s32 BtlCam_PriorityView(s32 presentation) {
     if (TagTeam_Active()) {
         s32 a;
         for (a = 0; a < TagTeam_Count(); a++) {
             extern s32 TagTeam_ShareClashCamera(s32);
             extern s32 DemoCam_FighterActive(s32);
             s32 clash=BtlClash_State(a);
+#ifdef PORT
+            if(presentation && Battle_CameraBlock(BattleSide_GetObjId(a)))continue;
+#endif
             /* Beam struggles use the native fixed participant camera, which
                does not request full screen by itself. The mod's explicit
                sharing option must still be able to promote that camera. */
@@ -786,6 +787,9 @@ s32 BtlCam_GetPriorityView(void) {
 
     for (i = 0; i < 2; i++) {
         s32 pri = gBtlCam->views[i].priority;
+#ifdef PORT
+        if(presentation && Battle_CameraBlock(BattleSide_GetObjId(i)))pri=0;
+#endif
 
         if (bestPri < pri) {
             bestPri = pri;
@@ -803,6 +807,8 @@ s32 BtlCam_GetPriorityView(void) {
     }
     return best;
 }
+s32 BtlCam_GetPriorityView(void) {return BtlCam_PriorityView(0);}
+s32 BtlCam_GetPresentationPriorityView(void) {return BtlCam_PriorityView(1);}
 
 /* Makes one of the two battle views the selected and current one. */
 void BtlCam_SelectView(s32 idx) {
@@ -826,7 +832,7 @@ static void BtlCam_CopyAuthoredView(BtlCamView *out,BtlCamView *native,View *ren
 static void BtlCam_FollowPose(BtlCamView *out,s32 total) {
     s32 actor=PortSpectator_Target();
     if(actor<0 || actor>=total)actor=0;
-    if(TagTeam_Active())actor=TagTeam_CameraActor(TagFusion_Owner(actor));
+    if(TagTeam_Active())actor=Battle_CameraViewActor(TagFusion_Owner(actor));
     BtlCharApi_GetCamPose(BattleSide_GetObjId(actor),&out->pos,&out->rot);
 }
 
@@ -897,7 +903,7 @@ s32 BtlCam_UpdateOverride(void) {
     s32 ret = 0;
     s32 idx;
     if (TagTeam_Active()) {
-        idx = BtlCam_GetPriorityView();
+        idx = BtlCam_PriorityView(1);
         nativeSharedActor = -1;
         if (idx >= 0 || (!TagNet_Active() && TagTeam_VisibleViews() == 1)) {
             BtlCam_SelectView(0);
@@ -909,16 +915,19 @@ s32 BtlCam_UpdateOverride(void) {
                 /* SetLayout rebuilds the matrix. Restore the participant's
                    authored shot even when it only owns this one local view;
                    the shared-camera setting concerns other players. */
-                s32 camera=idx>=0?idx:TagTeam_CameraActor(TagTeam_ViewActor(0));
+                s32 camera=idx>=0?idx:Battle_CameraViewActor(TagTeam_ViewActor(0));
                 DemoCam_ApplyFighter(camera,&gBtlCam->cur->view,&gBtlCam->cur->pos);
             }
             ret = 1;
         }
         if (DemoCam_IsActive()) {
-            BtlCam_SelectView(0);
-            BtlCam_SetLayout(0, 1);
-            DemoCam_Update();
-            ret = 1;
+            if(DemoCam_CameraBlocked())DemoCam_Update();
+            else {
+                BtlCam_SelectView(0);
+                BtlCam_SetLayout(0, 1);
+                DemoCam_Update();
+                ret = 1;
+            }
         }
         { extern s32 TagBeam_ShowcaseCamera(void); if(TagBeam_ShowcaseCamera())ret=1; }
         { extern s32 TagLobby_TestCamera(void); if(TagLobby_TestCamera())ret=1; }
@@ -927,7 +936,7 @@ s32 BtlCam_UpdateOverride(void) {
     }
 
     if (!Battle_IsSplitScreen() || BattleReplay_IsActive() != 0) {
-        idx = BtlCam_GetPriorityView();
+        idx = BtlCam_PriorityView(1);
         if (idx < 0) {
             idx = BtlCam_GetDefaultView();
         }
@@ -936,7 +945,7 @@ s32 BtlCam_UpdateOverride(void) {
         BtlCam_ApplyView(1);
         BtlCam_SetLayout(0, 1);
     } else {
-        idx = BtlCam_GetPriorityView();
+        idx = BtlCam_PriorityView(1);
 #ifdef PORT
         /* Online play: both machines run the two-player game with its two cameras, and each shows only its own
            player's view, full screen. That is this function's own case of "one view has priority", with the
@@ -953,6 +962,9 @@ s32 BtlCam_UpdateOverride(void) {
     }
     if (DemoCam_IsActive() != 0) {
         DemoCam_Update();
+#ifdef PORT
+        if(!DemoCam_CameraBlocked())
+#endif
         ret = 1;
     }
     return ret;
@@ -1180,7 +1192,7 @@ s32 TagOnline_BeginDraw(void) {
     /* One local viewport does not mean a shared cinematic. IsSingleView also
        returns true for ordinary online gameplay, whose camera belongs to this
        client. Only an actual camera override may replace that view. */
-    shared=nativeSharedActor>=0 || DemoCam_IsActive();
+    shared=nativeSharedActor>=0 || (DemoCam_IsActive() && !DemoCam_CameraBlocked());
     { extern void Port_TagViewTrace(s32,s32,s32,s32,s32,s32,s32);
       Port_TagViewTrace(role,actor,TagTeam_ControlActor(role),TagTeam_CameraCount(),shared,nativeSharedActor,TagNet_IsPractice()); }
     /* Shared global scenes already have the correct native camera. */
@@ -1194,20 +1206,19 @@ s32 TagOnline_BeginDraw(void) {
         nativeViews[0]=nativeViews[view];
         sPortZoomView[0]=sPortZoomView[view];sPortZoomOn[0]=0;
         if(i==TagTeam_CameraCount()) {
-            chosen=TagTeam_CameraActor(actor);
+            chosen=Battle_CameraViewActor(actor);
             BtlCharApi_GetCamPose(BattleSide_GetObjId(chosen),&nativeViews[0].pos,&nativeViews[0].rot);
         }
     }
     if (!shared) {
-        extern s32 BtlCharApi_HasAuthoredCamera(s32);
-        s32 objId=BattleSide_GetObjId(TagTeam_CameraActor(actor));
-        if (!BtlCharApi_HasAuthoredCamera(objId)) BtlCam_CustomClearance(&nativeViews[0],objId);
+        s32 objId=BattleSide_GetObjId(Battle_CameraViewActor(actor));
+        if (!Battle_CameraHasAuthored(objId)) BtlCam_CustomClearance(&nativeViews[0],objId);
     }
     nativeViews[0].index=0;BtlCam_SelectView(0);nativeSharedActor=actor;
     if(!shared) {
         BtlCam_SetLayout(0,1);
         { extern s32 DemoCam_ApplyFighter(s32,View *,Vec4 *);
-          DemoCam_ApplyFighter(TagTeam_CameraActor(actor),&nativeViews[0].view,&nativeViews[0].pos); }
+          DemoCam_ApplyFighter(Battle_CameraViewActor(actor),&nativeViews[0].view,&nativeViews[0].pos); }
     }
     if(TagNet_Observer() && !PortSpectator_Mode() && TagNet_FreeCamera((float *)&nativeViews[0].pos,(float *)&nativeViews[0].rot))BtlCam_SetLayout(0,1);
     BtlScene_SetSingleView(1);BtlCam_ApplyView(1);

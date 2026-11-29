@@ -19,6 +19,7 @@ int PortSpectator_Target(void){return 2;}
 void PortSpectator_PhotoFrameDone(void){}
 int TagFusion_Owner(int actor){return actor;}
 int TagTeam_CameraActor(int actor){return actor;}
+int Battle_CameraViewActor(int actor){return actor;}
 int BattleSide_GetObjId(int actor){return 100+actor;}
 void BtlCharApi_GetCamPose(int obj,Vec4 *pos,Vec4 *rot){*pos=(Vec4){obj,20,30,1};*rot=(Vec4){.1f,.2f,0,1};}
 static int restored_single;

@@ -146,6 +146,8 @@ s32 BtlCam_TraceStage(Vec4 *out, Vec4 *from, Vec4 *to, f32 *frac, s32 *hitObj);
 s32 BtlCam_GetDefaultView(void);
 void BtlCam_SetLayout(s32 split, s32 apply);
 s32 BtlCam_GetPriorityView(void);
+/* Rendering-only priority, after the global non-ultimate override. */
+s32 BtlCam_GetPresentationPriorityView(void);
 void BtlCam_SelectView(s32 idx);
 void BtlCam_ApplyView(s32 scissor);
 s32 BtlCam_UpdateOverride(void);

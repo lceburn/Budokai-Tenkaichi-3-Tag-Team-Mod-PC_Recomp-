@@ -47,6 +47,12 @@ int main() {
     Port_TagOption(0);
     assert(!Port_TagOption(TAG_OPT_FUSION_TIME_TEXT) && !Port_TagOption(TAG_OPT_SPECTATOR_NAME));
     reset();assert(draw()==0);
+    assert(tagOptionInfo[TAG_OPT_KEEP_NONULT_CAMERA].group==2);
+    assert(std::string(tagOptionInfo[TAG_OPT_KEEP_NONULT_CAMERA].label)=="Global shared camera override");
+    assert(!Port_TagOption(TAG_OPT_KEEP_NONULT_CAMERA));
+    Port_TagOptionSet(TAG_OPT_KEEP_NONULT_CAMERA,1);
+    assert(Port_TagOption(TAG_OPT_KEEP_NONULT_CAMERA)==1 && saved["tag_keep_nonult_camera"]==1);
+    reset();
     // Fusion text and meter work in all four combinations.
     auto &a=latest.actors[0];a.fusionBody=0;a.fusionSeconds=42;a.fusionDuration=80;
     opts[TAG_OPT_FUSION_OWNER]=opts[TAG_OPT_FUSION_COUNTDOWN]=0;
@@ -94,6 +100,8 @@ int main() {
     Port_TagPreview(TAG_OPT_FUSION_METER);assert(draw()>0);
     // During online matches only presentation settings can change locally.
     connected=true;
+    Port_TagOptionSet(TAG_OPT_KEEP_NONULT_CAMERA,1);
+    assert(!Port_TagOption(TAG_OPT_KEEP_NONULT_CAMERA));
     Port_TagOptionSet(TAG_OPT_SPECTATOR_NAME,0);
     assert(Port_TagOption(TAG_OPT_SPECTATOR_NAME)==0 && saved["tag_spectator_name"]==0);
     Port_TagOptionSet(TAG_OPT_FUSIONS,0);assert(Port_TagOption(TAG_OPT_FUSIONS)==1);

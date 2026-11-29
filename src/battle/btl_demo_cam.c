@@ -5,10 +5,25 @@
 #ifdef PORT
 #include "battle/tag_team.h"
 #include "battle/btl_seq.h"
+#include "battle/btl_camera_policy.h"
+extern void Vu0View_LoadMtx(Mtx44 *m);
 static DemoCam fighterDemo[PORT_FIGHTER_CAPACITY];
 static s32 fighterDemoTick[PORT_FIGHTER_CAPACITY];
 static u32 fighterDemoFrame;
 static CamShake fighterDemoShake[PORT_FIGHTER_CAPACITY];
+/* Attached objects store their model/object id at +0x10. Stage and intro
+   cameras have no active combat owner and remain outside this policy. */
+s32 DemoCam_CameraBlocked(void) {
+    void *owner=gDemoCam->chr?gDemoCam->chr:gDemoCam->obj;
+    return owner && Battle_CameraBlock(*(s32 *)((u8 *)owner+0x10));
+}
+static void DemoCam_ApplyPresentation(View *previous) {
+    if(!DemoCam_CameraBlocked())View_Apply(&gDemoCam->view,1);
+    else if(previous) {
+        Vu0View_LoadMtx(&previous->world2view2);
+        View_Apply(previous,1);
+    }
+}
 #endif
 
 /* Scripted (demo) camera, 0x23D1E8-0x23E040. See battle/btl_demo_cam.h. */
@@ -156,6 +171,9 @@ void DemoCam_SetAnim(DemoCamAnim *anim) {
  * offset additions of rot in front of those of pos (29 differences), `rot.w` / `pos.w` set behind the next
  * call (15, 16). */
 s32 DemoCam_Update(void) {
+#ifdef PORT
+    View *previous=gBtlCamView;
+#endif
     if (gDemoCam->fixed != 0) {
         Vec4 posOfs;
         Vec4 rotOfs;
@@ -182,7 +200,11 @@ s32 DemoCam_Update(void) {
         CamShake_Tick(&gDemoCam->shake);
         View_SetTransform(&gDemoCam->view.world2view, &gDemoCam->view.world2view2, &pos, &rot);
         View_UpdateMatrices(&gDemoCam->view, &pos);
+#ifdef PORT
+        DemoCam_ApplyPresentation(previous);
+#else
         View_Apply(&gDemoCam->view, 1);
+#endif
         return 0;
     } else {
         Mtx44 inv;
@@ -293,7 +315,11 @@ s32 DemoCam_Update(void) {
             }
         }
         View_UpdateMatrices(&gDemoCam->view, (Vec4 *)inv.m[3]);
+#ifdef PORT
+        DemoCam_ApplyPresentation(previous);
+#else
         View_Apply(&gDemoCam->view, 1);
+#endif
         return 0;
     }
 }
@@ -571,6 +597,7 @@ s32 DemoCam_ApplyFighter(s32 actor,View *view,Vec4 *eye) {
     DemoCam_Update();
     gDemoCam->flags|=flags&DEMO_CAM_AUTO;
     fighterDemoTick[actor]=frame;
+    if(DemoCam_CameraBlocked()){gDemoCam=saved;return 0;}
     *view=gDemoCam->view;
     Mtx_InverseRT(&inv,&view->world2view2);
     Vec4_Copy(eye,(Vec4 *)inv.m[3]);

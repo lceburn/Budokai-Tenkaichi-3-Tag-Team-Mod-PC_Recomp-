@@ -39,6 +39,7 @@ extern int BtlChar_TestFlag(void GAME_PTR chr, unsigned n);
 extern int ChrCam_IsCutActive(void GAME_PTR chr);
 extern int Battle_IsSplitScreen(void);
 extern int TagTeam_Active(void),TagTeam_ScriptHudActor(int);
+extern int Battle_CameraBlock(int),Battle_CameraViewActor(int);
 
 #define CHR_POSE 0x10        /* include/battle/btl_act_a.h: the pose block; pos at +0x00 */
 #define POSE_YAW 0x94        /* ... heading yaw */
@@ -146,15 +147,15 @@ void Port_ModsCamera(int side, int objId, int pos, int rot) {
         extern int TagTeam_Team(int), TagTeam_Target(int), BattleSide_GetObjId(int);
         extern int BtlCharApi_GetHp(int);
         int foe;
-        sCam.actor = TagTeam_Active() ? TagTeam_CameraActor(TagTeam_ViewActor(side)) : side;
+        sCam.actor = TagTeam_Active() ? Battle_CameraViewActor(TagTeam_ViewActor(side)) : side;
         if (TagTeam_Active()) sCam.side = TagTeam_Team(sCam.actor);
         foe = TagTeam_Active() ? TagTeam_Target(sCam.actor) : 1-side;
         sCam.hp = BtlCharApi_GetHp(objId);
         sCam.foeHp = foe >= 0 ? BtlCharApi_GetHp(BattleSide_GetObjId(foe)) : -1;
     }
     /* the game's own camera work: cuts, fixed and frozen cameras (fighter flags 0xCC, 0xCD, 0xDC, 0xB8) */
-    sCam.cut = ChrCam_IsCutActive(chr) || BtlChar_TestFlag(chr, 0xCC) || BtlChar_TestFlag(chr, 0xDC) ||
-               BtlChar_TestFlag(chr, 0xB8) || BtlChar_TestFlag(chr, 0xCD);
+    sCam.cut = !Battle_CameraBlock(objId) && (ChrCam_IsCutActive(chr) || BtlChar_TestFlag(chr, 0xCC) || BtlChar_TestFlag(chr, 0xDC) ||
+               BtlChar_TestFlag(chr, 0xB8) || BtlChar_TestFlag(chr, 0xCD));
     rda(sCam.pos, (uint32_t)pos, 3);
     rda(sCam.rot, (uint32_t)rot, 3);
     rdf(sCam.target, chr, CHR_CAM_TARGET, 3);

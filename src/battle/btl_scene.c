@@ -354,12 +354,13 @@ s32 BtlScene_IsSecondView(void) {
 #ifdef PORT
 extern int Port_NetView(void);          /* port/src/gs/net.c: the local player's view (0 or 1) when online, or -1 */
 extern s32 BtlCam_GetPriorityView(void);
+extern s32 BtlCam_GetPresentationPriorityView(void),Battle_CameraViewActor(s32);
 #endif
 s32 BtlScene_IsCharInView(s32 objId) {
     if (TagTeam_Active()) {
         extern s32 TagTeam_CurrentViewActor(void);
         extern s32 DemoCam_FighterActive(s32);
-        s32 actor=TagTeam_CurrentViewActor(),owner=TagTeam_CameraActor(actor);
+        s32 actor=TagTeam_CurrentViewActor(),owner=Battle_CameraViewActor(actor);
         return BtlScene_IsSingleView() || objId==BattleSide_GetObjId(actor) ||
             (DemoCam_FighterActive(owner)&&objId==BattleSide_GetObjId(owner));
     }
@@ -375,7 +376,7 @@ s32 BtlScene_IsCharInView(s32 objId) {
                own view, in front of everything, was drawn for the opponent too: the dark shape under his aura
                on whatever he stood behind. Here as in the two halves: only the view's own fighter. Asked by
                drawing code only, so the two copies' states stay the same. */
-            if (Port_NetView() >= 0 && BtlCam_GetPriorityView() < 0) {
+            if (Port_NetView() >= 0 && BtlCam_GetPresentationPriorityView() < 0) {
                 return objId == Port_NetView();
             }
 #endif

@@ -104,6 +104,9 @@ f32 DemoCam_GetLength(void);
 f32 DemoCam_GetTime(void);
 void DemoCam_SetTime(f32 time);
 s32 DemoCam_IsActive(void);
+#ifdef PORT
+s32 DemoCam_CameraBlocked(void);
+#endif
 s32 DemoCam_IsInUse(void);
 void DemoCam_Start(void);
 void DemoCam_StartAuto(void);
