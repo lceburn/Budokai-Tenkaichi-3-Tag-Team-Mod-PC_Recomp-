@@ -11,6 +11,7 @@
 #include "sys/heap.h"
 #include "sys/save.h"
 #ifdef PORT
+#include "battle/btl_camera_policy.h"
 #include "bt3_zcounter2.h"
 #include "bt3_gameplay_rules.h"
 #include "battle/tag_damage.h"
@@ -666,6 +667,12 @@ void BtlChars_UpdateObjFlag2(void) {
        Per-actor vanish, transformation and fusion flags still apply below. */
     for (i = 0; i < BtlChar_GetCount() && !(TagTeam_Active() && BtlSeq_IsFighting()); i++) {
         if (BtlChar_TestFlag(BtlChar_Get(i), 0x12A)) {
+#ifdef PORT
+            /* A suppressed non-ultimate cut must not hide the other fighter
+               in ordinary duel/story/training modes either. Keep per-actor
+               vanish flags below, and retain native ultimate visibility. */
+            if(Battle_CameraBlock(BtlChar_Get(i)->objId))continue;
+#endif
             found = i;
             break;
         }

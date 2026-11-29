@@ -30,6 +30,17 @@ with tempfile.TemporaryDirectory() as directory:
     exe=directory/'demo'
     subprocess.run(common+['-DDEMO_SOURCE="'+str(demo)+'"',str(root/'port/tests/nonultimate_demo_camera.c'),'-Wl,--gc-sections','-lm','-o',str(exe)],check=True)
     subprocess.run([str(exe)],check=True)
+    source=(root/'src/battle/btl_char_mgr.c').read_text()
+    start=source.index('void BtlChars_UpdateObjFlag2(void) {')
+    end=source.index('\n/* Clears bit 1',start)
+    visibility=directory/'visibility.c'
+    visibility.write_text('''#define PORT 1
+#define PORT_FIGHTER_CAPACITY 15
+#include "battle/btl_char_mgr.h"
+'''+(root/'port/tests/nonultimate_camera_visibility.c').read_text()+source[start:end]+(root/'port/tests/nonultimate_camera_visibility_main.c').read_text())
+    exe=directory/'visibility'
+    subprocess.run(common+[str(visibility),'-Wl,--gc-sections','-lm','-o',str(exe)],check=True)
+    subprocess.run([str(exe)],check=True)
     source=(root/'src/battle/btl_cam.c').read_text()
     start=source.index('s32 BtlCam_UpdateOverride(void) {')
     end=source.index('\n/* Clears the debug camera',start)
