@@ -366,6 +366,10 @@ static void zw_draw(void) {
         if(zw_help(zw_field(row)))Ps_Copy(line,zw_help(zw_field(row)),sizeof(line));
     }else if(page==ZW_CHOOSE || page==ZW_FORMS) {
         if(page==ZW_CHOOSE)Ps_Text(324,120,previewState==0 || previewState==1 || previewState==3?"Current design":previewState==-2?"Preview unavailable":"Updating selected design...",.67f,170,2);
+        if(page==ZW_CHOOSE) {
+            Ps_Text(324,96,"Left/Right: page",.55f,170,2);
+            if(zwFields[field].kind==ZW_ATTACK){char slot[48];sprintf(slot,"L1/R1: slot %d",parameter);Ps_Text(324,108,slot,.5f,170,2);}
+        }
         Ps_Heading(16,65,(char *)zwFields[field].label,1.2f,300,0x80);
         count=page==ZW_FORMS?PortZwNative_Count()+1:choiceCount;first=choice/7*7;
         for(i=first;i<count && i<first+7;i++) {
@@ -396,8 +400,6 @@ static void zw_draw(void) {
             else if(field==ZW_AURAFROM)Ps_Copy(line,"Aura flames, body light and ki trails; Default follows Melee moves.",sizeof(line));
             else Ps_Cat(line," | Cross applies the choice, then updates the preview.",sizeof(line));
             if(zw_help(field))Ps_Copy(line,zw_help(field),sizeof(line));
-            Ps_Cat(line," | Left/Right: page",sizeof(line));
-            if(zwFields[field].kind==ZW_ATTACK){char slot[48];sprintf(slot," | L1/R1: slot %d",parameter);Ps_Cat(line,slot,sizeof(line));}
         }
         Ps_Prompt(0,"Choose");Ps_Prompt(3,page==ZW_CHOOSE?"Page":"Adjust");Ps_Prompt(2,"Cancel");
     }else if(page==ZW_NAME_PAD) {
