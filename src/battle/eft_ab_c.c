@@ -1119,8 +1119,10 @@ void EftRibbon_Draw(EftAcTask *task) {
 void EftRibbonMgr_Init(EftAcTask *task) {
     gEftRibbonMgr = BtlPool_Alloc(BtlPool_GetCurrent(), sizeof(EftRibbonMgr));
     memset(gEftRibbonMgr, 0, sizeof(EftRibbonMgr));
-    gEftRibbonMgr->nodes = BtlPool_Alloc(BtlPool_GetCurrent(), EFT_RBN_NODES * sizeof(EftRibbonNode));
-    memset(gEftRibbonMgr->nodes, 0, EFT_RBN_NODES * sizeof(EftRibbonNode));
+    /* EftRibbonNode is only this half's partial view (through +0x40).
+       The allocator indexes full 0x50-byte EftRbnNode records. */
+    gEftRibbonMgr->nodes = BtlPool_Alloc(BtlPool_GetCurrent(), EFT_RBN_NODES * sizeof(EftRbnNode));
+    memset(gEftRibbonMgr->nodes, 0, EFT_RBN_NODES * sizeof(EftRbnNode));
     gEftRibbonTasks = BtlTask_CreateChildList(task, EFT_SHARED_VISUAL_TASKS, sizeof(EftRibbon));
 }
 

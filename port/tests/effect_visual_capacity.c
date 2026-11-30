@@ -10,8 +10,10 @@
 BtlTaskList *BtlTaskList_Create(BtlTask *,unsigned,unsigned);
 BtlTask *BtlTaskList_AddTail(BtlTaskList *,BtlTaskCls *,void *);
 void BtlTask_Kill(BtlTask *);
+void EftRibbonMgr_Init(void *);
+static int full_nodes_allocated;
 int BtlPool_GetCurrent(void){return 0;}
-void *BtlPool_Alloc(int pool,int bytes){(void)pool;void *p=calloc(1,bytes);assert(p);return p;}
+void *BtlPool_Alloc(int pool,int bytes){(void)pool;void *p=calloc(1,bytes);assert(p);if(bytes==EFT_RBN_NODES*sizeof(EftRbnNode))full_nodes_allocated=1;return p;}
 void BtlPool_Free(int pool,void *p){(void)pool;free(p);}
 void Vec4_Copy(Vec4 *dst,Vec4 *src){*dst=*src;}
 int EDiag_Enabled(void){return 0;}
@@ -31,8 +33,9 @@ int main(void) {
         for(int i=0;i<60;i++)BtlTask_Kill(tasks[i]);
         assert(!list->head && !list->tail && list->free);
     }
-    EftRbnMgr manager={0};manager.nodes=calloc(EFT_RBN_NODES,sizeof(EftRbnNode));assert(manager.nodes);
-    gEftRibbonMgr=&manager;
+    BtlTask owner={0};EftRibbonMgr_Init(&owner);
+    assert(full_nodes_allocated && gEftRibbonMgr && owner.child);
+    EftRbnMgr *manager=gEftRibbonMgr;
     for(int pass=0;pass<20;pass++) {
         EftRbn ribbons[60]={0};
         for(int n=0;n<750;n++) {
@@ -40,8 +43,8 @@ int main(void) {
         }
         assert(!EftRibbon_AllocNode(&ribbons[0]));
         for(int i=0;i<60;i++)EftRibbon_FreeNodes(&ribbons[i]);
-        for(int i=0;i<750;i++)assert(!manager.nodes[i].flags);
+        for(int i=0;i<750;i++)assert(!manager->nodes[i].flags);
     }
-    free(manager.nodes);
+    free(manager->nodes);
     puts("PASS 60 visual tasks and 750 ribbon nodes: exact capacity, safe exhaustion, wrap, cleanup and 20 reuse cycles");
 }
