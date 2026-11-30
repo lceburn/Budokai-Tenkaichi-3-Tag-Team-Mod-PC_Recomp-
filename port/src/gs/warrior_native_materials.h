@@ -121,8 +121,48 @@ inline bool catalogue(const WarriorNativePack::Pack &model,std::vector<Material>
     }
     result=std::move(found);return true;
 }
+// Assembly retains donor uploads needed by native effects. They are not all
+// surfaces on the resulting character. Include mesh and facial-animation
+// bindings, resolving palette aliases and texture windows just as assembly does.
+inline bool editable_catalogue(const WarriorNativePack::Pack &model,std::vector<Material> &result,std::string &error) {
+    std::vector<Material> materials;
+    std::vector<WarriorNativeTextureBindings::Texture> textures;
+    if(!catalogue(model,materials,error))return false;
+    if(materials.empty()){result.clear();error.clear();return true;}
+    // Only the indexed surface bank participates here. Native shadow/fade
+    // trailers may omit uploads; opening their valid surface list must not
+    // acquire the stricter requirements of an assembly/recolour operation.
+    auto surfaces=model.entries[11];unsigned count=WarriorNativePack::word(surfaces,0);
+    size_t table=size_t(WarriorNativePack::word(surfaces,4))*4;
+    for(unsigned i=0;i<count;i++)if(((wide(surfaces,table+i*64+48)>>20)&63)==0){count=i;break;}
+    WarriorNativePack::put(surfaces,0,count);
+    if(!WarriorNativeTextureBindings::textures(surfaces,textures,error))return false;
+    std::vector<uint32_t> keys;if(!material_keys(model.entries[11],keys,error))return false;
+    std::set<uint32_t> used;
+    for(unsigned entry=2;entry<=10 && entry<model.entries.size();entry++) {
+        const auto &mesh=model.entries[entry];
+        for(size_t at=0;at+88<=mesh.size();at+=4)if(WarriorNativePack::word(mesh,at)==0x6c058000) {
+            size_t vertices=WarriorNativePack::word(mesh,at+52)&0x7fff;
+            if(vertices<3 || vertices>(mesh.size()-at-88)/48)continue;
+            WarriorNativeTextureBindings::Texture bound;
+            if(!WarriorNativeTextureBindings::material(textures,WarriorNativePack::word(mesh,at+20)&0x3fff,
+               (WarriorNativePack::word(mesh,at+24)>>5)&0x3fff,bound))continue;
+            // A native texture window can use another upload's palette. The
+            // palette owner remains editable even when its own pixels aren't
+            // referenced. Identical material keys keep their saved identity.
+            for(unsigned i=0;i<textures.size();i++)if(textures[i].psm==bound.psm && textures[i].cbp==bound.cbp &&
+                textures[i].palette==bound.palette)used.insert(keys[i]);
+        }
+    }
+    std::vector<Material> found;
+    for(const auto &m:materials)if(used.count(m.key))found.push_back(m);
+    result=std::move(found);error.clear();return true;
+}
+inline bool current_table(const std::string &text) {
+    return text.find("# BT4 material colours v3 (used surfaces, unmodified donor defaults)")==0;
+}
 inline std::string table(const std::vector<Material> &materials) {
-    std::string text="# BT4 material colours v2 (unmodified donor defaults)\n";
+    std::string text="# BT4 material colours v3 (used surfaces, unmodified donor defaults)\n";
     for(const auto &m:materials)text+=std::to_string(m.key)+"\t"+std::to_string(m.texture)+"\t"+std::to_string(m.r)+"\t"+std::to_string(m.g)+"\t"+std::to_string(m.b)+"\t"+std::to_string(m.damaged)+"\t"+std::to_string(m.costume)+"\t"+std::to_string(m.normalKey)+"\n";
     return text;
 }

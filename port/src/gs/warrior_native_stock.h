@@ -273,7 +273,7 @@ inline bool generate(const fs::path &root,const Document &recipe,const fs::path 
             if(!portraitHud.empty())model.entries[0]=portraitHud;
             if(!WarriorNativePack::copy_entries(model,voice.pack,53,252,error) || !WarriorNativePack::copy_style(model,style.pack,error))return false;
             std::vector<WarriorNativeMaterials::Material> current;
-            if(!WarriorNativeMaterials::catalogue(model,current,error))return false;
+            if(!WarriorNativeMaterials::editable_catalogue(model,current,error))return false;
             if(!damage){normalModel=model;normalMaterials=current;}
             else if(!WarriorNativeMaterials::link_damage(normalModel,model,normalMaterials,current,error))return false;
             for(auto m:current) {

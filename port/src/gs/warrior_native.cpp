@@ -250,7 +250,7 @@ extern "C" int PortZwNative_Open() {
         std::string catalogue;
         if(read(entry.source/"native-colours.tsv",catalogue)) {
             std::istringstream lines(catalogue);std::string line;
-            entry.coloursOriginal=catalogue.find("# BT4 material colours v2")==0;
+            entry.coloursOriginal=WarriorNativeMaterials::current_table(catalogue);
             while(std::getline(lines,line) && entry.colours.size()<1024) {
                 Surface s;
                 if(std::sscanf(line.c_str(),"%u\t%d\t%d\t%d\t%d",&s.key,&s.texture,&s.rgb[0],&s.rgb[1],&s.rgb[2])==5 &&
