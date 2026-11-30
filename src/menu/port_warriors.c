@@ -427,6 +427,10 @@ static void zw_draw(void) {
         else if(page!=ZW_BUILD)Ps_Prompt(0,"Continue");
         Ps_Copy(line,page==ZW_BUILD?"Your current playable files are kept until the build passes validation.":"Z Warriors",sizeof(line));
     }
+    if(previewState==-2 && (page==ZW_SURFACES || (page==ZW_COLOUR && field<0))) {
+        PortZwNative_Status((u32)value,sizeof(value));
+        Ps_Copy(line,"Preview unchanged: ",sizeof(line));Ps_Cat(line,value,sizeof(line));
+    }
     Ps_Panel(TBO_ZW_DIALOG,8,368,504,414,0x80);Ps_Text(22,376,line,.77f,468,2);Ps_PromptsDraw();
 }
 

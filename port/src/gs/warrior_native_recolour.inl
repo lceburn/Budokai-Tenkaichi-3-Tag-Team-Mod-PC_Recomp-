@@ -55,6 +55,46 @@ inline bool recolour(WarriorNativePack::Pack &model,const std::vector<Colour> &c
     struct Shade {std::string upload;unsigned tbp;};
     std::map<unsigned,std::vector<Shade>> groups;
     std::map<std::pair<unsigned,unsigned>,std::string> transformed;
+    // Imported parts can leave unused ramps behind. Reuse a compatible slot
+    // only when another split would exceed the native bank, without changing
+    // any live ramp, fade resource, address range or texture-table index.
+    std::set<unsigned> occupied;
+    for(const auto &binding:bindings)occupied.insert(binding.shade);
+    auto occupy=[&](unsigned address) {
+        for(unsigned j=shadeFirst;j<shadeFirst+shades;j++) {
+            unsigned start=textures[j].tbp,extent=WarriorNativePack::word(textures[j].header,16);
+            if(!extent || (address>=start && address-start<extent))occupied.insert(j);
+        }
+    };
+    // Protect windows into a ramp too, including draws whose base material
+    // does not have the exact-pair binding used by the recolour pass above.
+    for(unsigned entry=2;entry<=10 && entry<model.entries.size();entry++) {
+        const auto &stream=model.entries[entry];
+        for(size_t at=0;at+88<=stream.size();at+=4)if(WarriorNativePack::word(stream,at)==0x6c058000) {
+            size_t vertices=WarriorNativePack::word(stream,at+52)&0x7fff;
+            if(vertices<3 || vertices>(stream.size()-at-88)/48)continue;
+            occupy((WarriorNativePack::word(stream,at+40)>>5)&0x3fff);
+        }
+    }
+    unsigned fade=(unsigned char)model.entries[2][0x4d],fadeFirst=(unsigned char)model.entries[2][0x52],fadeCount=(unsigned char)model.entries[2][0x53];
+    occupied.insert(fade);
+    for(unsigned j=fadeFirst;j<fadeFirst+fadeCount;j++)occupied.insert(j);
+    bool spareSafe=true;
+    const auto &mesh=model.entries[2];
+    size_t seam=mesh.size()>=0x74?WarriorNativePack::word(mesh,0x70):0;
+    if(seam) {
+        if(seam>mesh.size() || mesh.size()-seam<16)spareSafe=false;
+        else {
+            unsigned count=WarriorNativePack::word(mesh,seam+4);size_t triangles=WarriorNativePack::word(mesh,seam+12);
+            if(count>8192 || triangles>mesh.size() || count>(mesh.size()-triangles)/32)spareSafe=false;
+            else for(unsigned i=0;i<count;i++) {
+                unsigned address=(wide(mesh,triangles+i*32+24)>>37)&0x3fff;
+                occupy(address);
+            }
+        }
+    }
+    std::vector<unsigned> spare;
+    if(spareSafe)for(unsigned j=shadeFirst;j<shadeFirst+shades;j++)if(!occupied.count(j))spare.push_back(j);
     for(const auto &binding:bindings) {
         auto pair=std::make_pair(binding.shade,binding.material);if(transformed.count(pair))continue;
         auto upload=textures[binding.shade].pixelUpload;
@@ -91,9 +131,19 @@ inline bool recolour(WarriorNativePack::Pack &model,const std::vector<Colour> &c
                 if(list.empty()) {
                     list.push_back({upload,textures[j].tbp});textures[j].pixelUpload=upload;
                 }else {
-                    auto clone=textures[j];unsigned extent=WarriorNativePack::word(clone.header,16);
-                    if(!extent || cursor>0x3fff || extent>0x4000-cursor){error="Native recolored shading exceeds GS address limits.";return false;}
-                    clone.tbp=cursor;clone.pixelUpload=upload;extras.push_back(std::move(clone));list.push_back({upload,cursor});cursor+=extent;
+                    bool reused=false;
+                    if(shades+extras.size()>=16)for(auto it=spare.begin();it!=spare.end();++it) {
+                        auto &slot=textures[*it];const auto &source=textures[j];
+                        if(slot.psm!=source.psm || slot.format!=source.format || !slot.paletteUpload.empty() ||
+                           WarriorNativePack::word(slot.header,16)!=WarriorNativePack::word(source.header,16) ||
+                           slot.pixelUpload.size()!=upload.size() || slot.pixelUpload.compare(0,96,upload,0,96))continue;
+                        slot.pixelUpload=upload;list.push_back({upload,slot.tbp});spare.erase(it);reused=true;break;
+                    }
+                    if(!reused) {
+                        auto clone=textures[j];unsigned extent=WarriorNativePack::word(clone.header,16);
+                        if(!extent || cursor>0x3fff || extent>0x4000-cursor){error="Native recolored shading exceeds GS address limits.";return false;}
+                        clone.tbp=cursor;clone.pixelUpload=upload;extras.push_back(std::move(clone));list.push_back({upload,cursor});cursor+=extent;
+                    }
                 }
                 found=std::prev(list.end());
             }
