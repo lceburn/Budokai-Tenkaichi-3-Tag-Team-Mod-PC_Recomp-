@@ -1,4 +1,5 @@
 #include "common.h"
+#include "battle/effect_capacity.h"
 #include "battle/eft_y.h"
 #include "sys/math3d.h"
 #include "sys/gfx_ot.h"
@@ -702,7 +703,7 @@ void EftBill_Draw(EftZTask *task) {
 void EftBillMgr_Init(EftZTask *task) {
     gEftBillUnused = BtlPool_Alloc(BtlPool_GetCurrent(), 4);
     *gEftBillUnused = 0;
-    gEftBillList = BtlTask_CreateChildList(task, 40, sizeof(EftBill));
+    gEftBillList = BtlTask_CreateChildList(task, EFT_SHARED_VISUAL_TASKS, sizeof(EftBill));
 }
 
 /* Manager term. */

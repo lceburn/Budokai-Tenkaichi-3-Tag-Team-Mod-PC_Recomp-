@@ -41,6 +41,7 @@ enum { ZW_TEXT, ZW_DONOR, ZW_PART, ZW_ATTACK, ZW_RGB, ZW_NUMBER, ZW_FORM, ZW_LAY
  X(MOVES,2,"moves","Melee moves",ZW_DONOR) \
  X(EFFECTS,2,"effects","Ki blasts",ZW_PART) \
  X(CHARGEFROM,2,"chargefrom","Charging aura",ZW_PART) \
+ X(BODYFX,2,"bodyfx","Effects",ZW_PART) \
  X(FINISHERS,2,"finishers","Finishers",ZW_PART) \
  X(BLAST11,2,"blast1_1","Blast 1 - first",ZW_ATTACK) \
  X(BLAST12,2,"blast1_2","Blast 1 - second",ZW_ATTACK) \
@@ -51,6 +52,7 @@ enum { ZW_TEXT, ZW_DONOR, ZW_PART, ZW_ATTACK, ZW_RGB, ZW_NUMBER, ZW_FORM, ZW_LAY
  X(AURA,2,"aura","Aura colour",ZW_RGB) \
  X(ANIM_MOVE,2,"anim_move","Movement",ZW_PART) \
  X(ANIM_CHARGE,2,"anim_charge","Charging body animation",ZW_PART) \
+ X(ANIM_TRANSFORM,2,"anim_transform","Transformation animation",ZW_PART) \
  X(ANIM_MELEE,2,"anim_melee","Melee animations",ZW_PART) \
  X(ANIM_KI,2,"anim_ki","Ki animations",ZW_PART) \
  X(ANIM_GRAB,2,"anim_grab","Grab animations",ZW_PART) \

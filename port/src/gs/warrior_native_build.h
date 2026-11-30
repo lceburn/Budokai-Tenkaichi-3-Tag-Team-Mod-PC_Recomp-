@@ -42,7 +42,7 @@ inline bool nonvisual_only(Document original,Document edited) {
             auto equals=document.raw.find('=',at);
             auto key=equals<end?document.raw.substr(at,equals-at):std::string();
             bool form=WarriorNativeForms::key(key);
-            bool effect=key=="effects" || key=="chargefrom" || key=="aura" || key=="aurafrom" || key=="blast2_1colour" || key=="blast2_2colour" || key=="ultimatecolour" ||
+            bool effect=key=="bodyfx" || key=="effects" || key=="chargefrom" || key=="aura" || key=="aurafrom" || key=="blast2_1colour" || key=="blast2_2colour" || key=="ultimatecolour" ||
                 key=="blast1_1fx" || key=="blast1_2fx" || key=="blast2_1fx" || key=="blast2_2fx" || key=="ultimatefx";
             if(!form && !effect && document.raw.compare(at,6,"voice=") && document.raw.compare(at,6,"style="))result+=document.raw.substr(at,next-at);
             at=next;

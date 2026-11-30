@@ -619,10 +619,12 @@ int PortGame_WarriorAuraOverride(const void *model,int size) {
 int PortGame_AdjustWarriorAnimation(const void *model,int modelSize,int motion,void *animation,int animationSize) {
     const unsigned char *m=model,*table;
     unsigned char *a=animation;
-    unsigned start,end,count,i,j,seen[71],seenCount=0;
+    unsigned start,end,count,i,j,seen[71],seenCount=0,limit;
     float scale;
-    if(!PortGame_UseEmbeddedModel(model,modelSize) || motion<0 || motion>=414 ||
+    if(!PortGame_UseEmbeddedModel(model,modelSize) || motion<0 ||
        !a || animationSize<148 || animationSize>PortGame_AnimationCapacity()) return 0;
+    limit=PortGame_EmbeddedBT4(model,modelSize)?440:414;
+    if((unsigned)motion>=limit)return 0;
     i=u32(m)==253?253:26;
     start=u32(m+i*4)&~3u;end=u32(m+(i+1)*4)&~3u;
     if(!start || end<start || end-start<16) return 0;
@@ -638,7 +640,7 @@ int PortGame_AdjustWarriorAnimation(const void *model,int modelSize,int motion,v
         unsigned first=row[0]|(unsigned)row[1]<<8,n=row[2]|(unsigned)row[3]<<8;
         float ratio;
         memcpy(&ratio,row+4,4);
-        if(!n || first>=414 || n>414-first || !(ratio>0.0f && ratio<=16.0f)) return -1;
+        if(!n || first>=limit || n>limit-first || !(ratio>0.0f && ratio<=16.0f)) return -1;
         if((unsigned)motion>=first && (unsigned)motion-first<n) scale=ratio;
     }
     if(!(scale>0.0f && scale<=16.0f)) return -1;

@@ -1119,9 +1119,9 @@ void EftRibbon_Draw(EftAcTask *task) {
 void EftRibbonMgr_Init(EftAcTask *task) {
     gEftRibbonMgr = BtlPool_Alloc(BtlPool_GetCurrent(), sizeof(EftRibbonMgr));
     memset(gEftRibbonMgr, 0, sizeof(EftRibbonMgr));
-    gEftRibbonMgr->nodes = BtlPool_Alloc(BtlPool_GetCurrent(), 40000);
-    memset(gEftRibbonMgr->nodes, 0, 40000);
-    gEftRibbonTasks = BtlTask_CreateChildList(task, 40, sizeof(EftRibbon));
+    gEftRibbonMgr->nodes = BtlPool_Alloc(BtlPool_GetCurrent(), EFT_RBN_NODES * sizeof(EftRibbonNode));
+    memset(gEftRibbonMgr->nodes, 0, EFT_RBN_NODES * sizeof(EftRibbonNode));
+    gEftRibbonTasks = BtlTask_CreateChildList(task, EFT_SHARED_VISUAL_TASKS, sizeof(EftRibbon));
 }
 
 /* Manager term. */

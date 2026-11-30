@@ -36,7 +36,7 @@ int main(int argc,char **argv) {
     auto expected=selected.pack.entries[35];assert(WarriorNativeMotionGroups::scale_standing(expected,bodyHeight/sourceHeight,e));
     assert(load(out/"specific/Goku_3_1p.pak").entries[35]==expected);
     // Every exposed animation donor must replace its advertised ranges.
-    for(unsigned group=0;group<10;group++)if(group!=2) {
+    for(unsigned group=0;group<WarriorNativeMotionGroups::Count;group++)if(group!=2) {
         auto choice=base;choice.raw+=std::string(WarriorNativeMotionGroups::key(group))+"=Vegeta (GT) Super Saiyan 4\n";
         std::vector<WarriorNativeMotionGroups::Selection> selections;
         assert(WarriorNativeMotionGroups::prepare(root,choice,selections,e));

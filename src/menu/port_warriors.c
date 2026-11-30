@@ -4,6 +4,7 @@
 #include "menu/port_screen.h"
 #include "menu/warrior_native.h"
 #include "menu/warrior_fields.h"
+#include "menu/warrior_navigation.h"
 #include "plat_warriors.h"
 #include "menu/tbo_art.h"
 #include "sys/pad.h"
@@ -38,6 +39,8 @@ static const char *zw_help(s32 id) {
     case ZW_MOVES:return "Punches, kicks and rush combos. Special attacks follow this donor unless replaced.";
     case ZW_EFFECTS:return "Triangle ki-blast effects. L2 charging aura and body animation stay separate.";
     case ZW_CHARGEFROM:return "Aura effect while holding L2. Default follows Melee moves, not Ki blasts.";
+    case ZW_BODYFX:return "Extra effects such as lightning. Some character options do not have effects.";
+    case ZW_ANIM_TRANSFORM:return "Animation that is played during transformations.";
     case ZW_ANIM_CHARGE:return "Body pose and movement while holding L2; does not choose the charging aura.";
     case ZW_AURAFROM:return "Surrounding aura, body light and ki trails; L2 charging aura stays separate.";
     case ZW_AURA:return "Shared aura/effect colour tint; does not choose an aura style or body animation.";
@@ -194,12 +197,18 @@ static void zw_update(void) {
         else if(pressed&PADG_CROSS)zw_edit_field();
     }else if(page==ZW_CHOOSE) {
         Ps_Move(&choice,choiceCount);
+        if(side) {
+            s32 next=zw_page_choice(choice,choiceCount,side);
+            if(next!=choice){choice=next;Snd_PlaySe(1,0);}
+        }
         if(zwFields[field].kind==ZW_LAYER) {
-            if(side)layerPart=Ps_Wrap(layerPart+side,0,12);
+            if(pressed&PADG_SQUARE)layerPart=Ps_Wrap(layerPart+1,0,12);
             if(pressed&PADG_L1)parameter=Ps_Wrap(parameter-1,1,4);
             if(pressed&PADG_R1)parameter=Ps_Wrap(parameter+1,1,4);
-        }else if(zwFields[field].kind==ZW_ATTACK && side)
-            parameter=Ps_Wrap(parameter+side,1,zwFields[field].kind==ZW_ATTACK?zw_attack_slots(field):4);
+        }else if(zwFields[field].kind==ZW_ATTACK) {
+            if(pressed&PADG_L1)parameter=Ps_Wrap(parameter-1,1,zw_attack_slots(field));
+            if(pressed&PADG_R1)parameter=Ps_Wrap(parameter+1,1,zw_attack_slots(field));
+        }
         if(pressed&PADG_TRIANGLE)zw_page(ZW_EDIT);
         else if(pressed&PADG_CROSS)zw_accept_donor();
     }else if(page==ZW_NAME_PAD) {
@@ -245,7 +254,10 @@ static void zw_update(void) {
         else if(pressed&PADG_CIRCLE){if(!PortZwNative_ColourPaste(choice))zw_status();}
         else if(pressed&PADG_R2){if(!PortZwNative_ColourReset(choice))zw_status();}
     }else if(page==ZW_FORMS) {
-        Ps_Move(&choice,PortZwNative_Count()+1);if(side)parameter=Ps_Wrap(parameter+side,0,5);
+        Ps_Move(&choice,PortZwNative_Count()+1);
+        if(side)choice=zw_page_choice(choice,PortZwNative_Count()+1,side);
+        if(pressed&PADG_L1)parameter=Ps_Wrap(parameter-1,0,5);
+        if(pressed&PADG_R1)parameter=Ps_Wrap(parameter+1,0,5);
         if(pressed&PADG_TRIANGLE)zw_page(ZW_EDIT);
         else if(pressed&PADG_CROSS) {
             value[0]=0;
@@ -364,12 +376,12 @@ static void zw_draw(void) {
             else Ps_Copy(line,PortTbo_WarriorDonor(choices[i]),sizeof(line));
             zw_bar(103+(i-first)*32,line,i==choice);
         }
-        if(page==ZW_FORMS)sprintf(line,"Transformation cost: %d",parameter);
+        if(page==ZW_FORMS)sprintf(line,"L1/R1 transformation cost: %d",parameter);
         else if(zwFields[field].kind==ZW_LAYER) {
             char suffix[64];Ps_Copy(line,"Layer: ",sizeof(line));Ps_Cat(line,layerKeys[layerPart],sizeof(line));
             sprintf(suffix," | L1/R1 costume: %d",parameter);Ps_Cat(line,suffix,sizeof(line));
         }
-        else if(zwFields[field].kind==ZW_ATTACK)sprintf(line,"Technique slot: %d",parameter);
+        else if(zwFields[field].kind==ZW_ATTACK)sprintf(line,"L1/R1 technique slot: %d",parameter);
         else if(field!=ZW_VOICE && field!=ZW_STYLE && field!=ZW_MOVES)sprintf(line,"Source costume: %d",parameter);
         else if(field==ZW_STYLE)Ps_Copy(line,"Stats donor: health, combat stats and ki rates.",sizeof(line));
         else if(field==ZW_MOVES)Ps_Copy(line,"Punches, kicks and rush combos; default techniques follow this fighter.",sizeof(line));
@@ -379,12 +391,15 @@ static void zw_draw(void) {
             else if(field==ZW_HEAD)Ps_Cat(line," | Skull and ears only; Hair and Face stay separate.",sizeof(line));
             else if(field==ZW_EFFECTS)Ps_Copy(line,"Triangle blast effects; L2 charging aura and body motion stay separate.",sizeof(line));
             else if(field==ZW_CHARGEFROM)Ps_Copy(line,"L2 charging aura only; Default follows Melee moves, not Ki blasts.",sizeof(line));
+            else if(field==ZW_BODYFX)Ps_Copy(line,"Extra effects such as lightning. Some character options do not have effects.",sizeof(line));
             else if(field==ZW_ANIM_CHARGE)Ps_Copy(line,"Charge poses only; ki rates, aura and blast effects stay separate.",sizeof(line));
             else if(field==ZW_AURAFROM)Ps_Copy(line,"Aura flames, body light and ki trails; Default follows Melee moves.",sizeof(line));
             else Ps_Cat(line," | Cross applies the choice, then updates the preview.",sizeof(line));
             if(zw_help(field))Ps_Copy(line,zw_help(field),sizeof(line));
+            Ps_Cat(line," | Left/Right: page",sizeof(line));
+            if(zwFields[field].kind==ZW_ATTACK){char slot[48];sprintf(slot," | L1/R1: slot %d",parameter);Ps_Cat(line,slot,sizeof(line));}
         }
-        Ps_Prompt(0,"Choose");Ps_Prompt(3,"Adjust");Ps_Prompt(2,"Cancel");
+        Ps_Prompt(0,"Choose");Ps_Prompt(3,page==ZW_CHOOSE?"Page":"Adjust");Ps_Prompt(2,"Cancel");
     }else if(page==ZW_NAME_PAD) {
         Ps_Heading(16,68,(char *)zwFields[field].label,1.2f,440,0x80);
         Ps_Pill(TBO_ZW_BAR_SEL,10,104,502,143,0x80);Ps_Text(22,110,text,1.1f,464,2);

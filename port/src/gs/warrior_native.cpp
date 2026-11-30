@@ -556,6 +556,7 @@ static int save_native_metadata() {
         effects|=WarriorNativeEffects::changed(e.original,e.edited);
         resources|=native_source(e.original,"voice")!=native_source(e.edited,"voice") || native_source(e.original,"style")!=native_source(e.edited,"style");
         resources|=e.original.get("aurafrom")!=e.edited.get("aurafrom");
+        resources|=e.original.get("bodyfx")!=e.edited.get("bodyfx");
     }
     // The bridge remains available during migration. A source cache contains
     // donor data only: loading it never executes the reference game.
@@ -598,11 +599,13 @@ static int save_native_metadata() {
         bool voiceChanged=native_source(e.original,"voice")!=effectiveVoice;
         bool styleChanged=native_source(e.original,"style")!=effectiveStyle;
         bool auraChanged=e.original.get("aurafrom")!=e.edited.get("aurafrom");
-        WarriorNativeSources::Model voiceSource,styleSource,auraSource;
+        bool bodyEffectsChanged=e.original.get("bodyfx")!=e.edited.get("bodyfx");
+        WarriorNativeSources::Model voiceSource,styleSource,auraSource,bodyEffectsSource;
         if(voiceChanged && !WarriorNativeSources::model(l.root,effectiveVoice,voiceSource,l.status))return -1;
         if(styleChanged && !WarriorNativeSources::model(l.root,effectiveStyle,styleSource,l.status))return -1;
         if(auraChanged && !WarriorNativeSources::model(l.root,WarriorNativeAura::source(e.edited),auraSource,l.status))return -1;
-        if(voiceChanged || styleChanged || auraChanged) {
+        if(bodyEffectsChanged && !WarriorNativeSources::model(l.root,WarriorNativeBodyEffects::source(e.edited),bodyEffectsSource,l.status))return -1;
+        if(voiceChanged || styleChanged || auraChanged || bodyEffectsChanged) {
             std::string built;
             if(!read(e.source/".warrior_built",built) || built.compare(0,9,"#warrior ")) {
                 l.status="The generated warrior resource list is unavailable.";return -1;
@@ -620,6 +623,7 @@ static int save_native_metadata() {
                 if(voiceChanged && !WarriorNativePack::copy_entries(pack,voiceSource.pack,53,252,l.status))return -1;
                 if(styleChanged && !WarriorNativePack::copy_style(pack,styleSource.pack,l.status))return -1;
                 if(auraChanged && !WarriorNativeAura::apply(pack,auraSource.pack,l.status,!e.edited.get("aurafrom").empty()))return -1;
+                if(bodyEffectsChanged && !WarriorNativeBodyEffects::apply(pack,bodyEffectsSource.pack,l.status))return -1;
                 if(!WarriorNativePack::encode(pack,updated,l.status))return -1;
                 files.push_back({path,std::move(original),std::move(updated),true});
             }

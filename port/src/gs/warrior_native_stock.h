@@ -7,6 +7,7 @@
 #include "warrior_native_hands.h"
 #include "warrior_native_body_model.h"
 #include "warrior_native_effects.h"
+#include "warrior_native_body_effects.h"
 #include "warrior_native_aura.h"
 #include "warrior_native_motion_groups.h"
 #include "warrior_native_attacks.h"
@@ -89,7 +90,7 @@ inline bool supports(const Document &recipe) {
         auto key=line.substr(0,equals);
         auto category=WarriorNativeMotionGroups::group(key);
         if(category==2 || (category>=0 && line.substr(equals+1).find(", costume ")!=std::string::npos))return false;
-        if(key!="body" && key!="moves" && key!="voice" && key!="style" && key!="portrait" && key!="colour" && key!="damagecolour" &&
+        if(key!="bodyfx" && key!="body" && key!="moves" && key!="voice" && key!="style" && key!="portrait" && key!="colour" && key!="damagecolour" &&
            key!="hair" && key!="head" && key!="face" && key!="hands" && !body_slot(key) && category<0 && !WarriorNativeAttacks::key(key) && !WarriorNativeEffects::key(key) && !WarriorNativeBuild::metadata_key(key) && !WarriorNativeForms::key(key))return false;
         auto value=line.substr(equals+1);
         if(!WarriorRecipe::value_ok(value) || (key.size()>=4 && key.compare(key.size()-4,4,"name")==0 && key!="name" && value.size()>31))return false;
@@ -151,7 +152,7 @@ inline bool generate(const fs::path &root,const Document &recipe,const fs::path 
     if(!supports(recipe)){error="This stock recipe needs an assembly path that is not implemented yet.";return false;}
     std::vector<std::string> formRecords(4);
     for(unsigned i=0;i<4;i++)if(!WarriorNativeForms::record(recipe.get("form"+std::to_string(i+1)),i,family,self,formRecords[i],error))return false;
-    WarriorNativeSources::Model body,moves,voice,style,hands,aura;
+    WarriorNativeSources::Model body,moves,voice,style,hands,aura,bodyEffects;
     std::vector<std::pair<unsigned,WarriorNativeSources::Model>> headParts;
     std::vector<std::pair<unsigned,WarriorNativeSources::Model>> bodyParts;
     std::vector<WarriorNativeMotionGroups::Selection> motionGroups;
@@ -194,6 +195,7 @@ inline bool generate(const fs::path &root,const Document &recipe,const fs::path 
     }
     if(hand_edit(recipe) && !WarriorNativeSources::model(root,recipe.get("hands"),hands,error))return false;
     if(!recipe.get("aurafrom").empty() && !WarriorNativeSources::model(root,recipe.get("aurafrom"),aura,error))return false;
+    if(!recipe.get("bodyfx").empty() && !WarriorNativeSources::model(root,WarriorNativeBodyEffects::source(recipe),bodyEffects,error))return false;
     for(const char *key:{"chest","waist","upperarms","forearms","hips","shins","feet"})if(!recipe.get(key).empty()) {
         WarriorNativeSources::Model bodyPart;
         if(!WarriorNativeSources::model(root,recipe.get(key),bodyPart,error))return false;
@@ -218,6 +220,7 @@ inline bool generate(const fs::path &root,const Document &recipe,const fs::path 
                 if(!WarriorNativePack::decode(raw,model,error) || !valid_model(model))model=original;
             }
             if(!WarriorNativeMoves::common(model,moves.pack,error))return false;
+            if(!recipe.get("bodyfx").empty() && !WarriorNativeBodyEffects::apply(model,bodyEffects.pack,error))return false;
             for(const auto &attack:attacks)if(!WarriorNativeAttacks::parameters(model,attack.source.pack,attack.slot,attack.sourceSlot,error) ||
                 !WarriorNativeAttacks::names(model,attack.source.pack,attack.slot,attack.sourceSlot,error))return false;
             for(const auto &camera:cameras)if(!WarriorNativeAttacks::camera(model,camera,error))return false;

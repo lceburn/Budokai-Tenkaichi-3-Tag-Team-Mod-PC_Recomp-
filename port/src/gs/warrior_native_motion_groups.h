@@ -5,14 +5,17 @@
 #include <cmath>
 #include <cstring>
 namespace WarriorNativeMotionGroups {
+constexpr unsigned Count=11;
 inline const char *key(unsigned group) {
-    const char *keys[]={"anim_move","anim_charge","anim_melee","anim_ki","anim_grab","anim_guard","anim_intro","anim_victory","anim_taunt","stance"};
-    return group<10?keys[group]:"";
+    const char *keys[]={"anim_move","anim_charge","anim_melee","anim_ki","anim_grab","anim_guard","anim_intro","anim_victory","anim_taunt","stance","anim_transform"};
+    return group<Count?keys[group]:"";
 }
-inline int group(const std::string &key) {for(unsigned i=0;i<10;i++)if(key==WarriorNativeMotionGroups::key(i))return int(i);return -1;}
+inline int group(const std::string &key) {for(unsigned i=0;i<Count;i++)if(key==WarriorNativeMotionGroups::key(i))return int(i);return -1;}
 inline const unsigned *ranges(unsigned group) {
-    static const unsigned table[10][8]={{14,24,40,12,396,1,0,0},{52,3,0,0,0,0,0,0},{55,60,141,7,0,0,0,0},{122,19,0,0,0,0,0,0},{148,10,390,5,408,1,0,0},{236,18,0,0,0,0,0,0},{385,2,0,0,0,0,0,0},{387,2,0,0,0,0,0,0},{389,2,0,0,0,0,0,0},{0,2,7,1,38,2,395,1}};
-    return group<10?table[group]:nullptr;
+    // Transform A/C/E: 0x177..179; D's wait: 0x17e; B: 0x18f..191;
+    // BT4 C's lead-in: 0x1a4. Do not replace movement, fusion or object tracks.
+    static const unsigned table[Count][8]={{14,24,40,12,396,1,0,0},{52,3,0,0,0,0,0,0},{55,60,141,7,0,0,0,0},{122,19,0,0,0,0,0,0},{148,10,390,5,408,1,0,0},{236,18,0,0,0,0,0,0},{385,2,0,0,0,0,0,0},{387,2,0,0,0,0,0,0},{389,2,0,0,0,0,0,0},{0,2,7,1,38,2,395,1},{375,3,382,1,399,3,420,1}};
+    return group<Count?table[group]:nullptr;
 }
 inline bool height(const WarriorNativePack::Pack &model,float &out,std::string &error) {
     std::vector<WarriorNativeParts::Record> rows;
@@ -55,7 +58,7 @@ inline bool scale_standing(std::string &data,float ratio,std::string &error) {
 }
 inline bool prepare(const std::filesystem::path &root,const WarriorRecipe::Document &recipe,std::vector<Selection> &out,std::string &error) {
     std::vector<Selection> result;
-    for(unsigned i=0;i<10;i++)if(!recipe.get(key(i)).empty()) {
+    for(unsigned i=0;i<Count;i++)if(!recipe.get(key(i)).empty()) {
         if(i==2){error="Native melee overrides still need semantic compatibility support.";return false;}
         WarriorNativeSources::Model model;Selection s;s.group=i;std::string raw;
         if(!WarriorNativeSources::model(root,recipe.get(key(i)),model,error) || !height(model.pack,s.height,error) ||
@@ -68,7 +71,7 @@ inline bool prepare(const std::filesystem::path &root,const WarriorRecipe::Docum
 inline bool apply(WarriorNativePack::Pack &motions,const std::vector<Selection> &selections,std::string &error) {
     auto result=motions;
     for(const auto &s:selections) {
-        if(s.group>=10 || s.group==2 || result.entries.size()!=s.motions.entries.size() || result.entries.size()<414) {
+        if(s.group>=Count || s.group==2 || result.entries.size()!=s.motions.entries.size() || result.entries.size()<414) {
             error="Incompatible native motion category layout.";return false;
         }
         auto r=ranges(s.group);
@@ -96,7 +99,7 @@ inline bool scales(WarriorNativePack::Pack &model,float bodyHeight,float movesHe
     };
     float stanceHeight=movesHeight;unsigned last=0;bool have=false;
     for(const auto &s:selections) {
-        if(s.group>=10 || s.group==2 || (have && s.group<=last)){error="Ambiguous native animation category order.";return false;}
+        if(s.group>=Count || s.group==2 || (have && s.group<=last)){error="Ambiguous native animation category order.";return false;}
         last=s.group;have=true;if(s.group==9){stanceHeight=s.height;continue;}
         if(!append(s.group,s.height)){error="Invalid native category animation scale.";return false;}
     }

@@ -2,6 +2,7 @@
 #define BATTLE_EFT_AB_H
 
 #include "types.h"
+#include "battle/effect_capacity.h"
 #include "sys/math3d.h"
 
 /*
@@ -428,7 +429,7 @@ typedef struct EftRbnNode {
     /* 0x48 */ s32 unk48[2];
 } EftRbnNode; /* 0x50 */
 
-#define EFT_RBN_NODES 500
+#define EFT_RBN_NODES EFT_SHARED_RIBBON_NODES
 
 /* Work block of a ribbon task (include/battle/eft_ac.h EftRibbon has the fields the rest of the module uses). */
 typedef struct EftRbn {
