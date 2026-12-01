@@ -3,6 +3,7 @@
 #include "warrior_native_pack.h"
 #include "warrior_native_parts.h"
 #include "warrior_native_texture_bindings.h"
+#include "../../../include/sys/mdl_shading.h"
 #include <algorithm>
 #include <map>
 #include <set>

@@ -11,7 +11,7 @@ inline bool recolour(WarriorNativePack::Pack &model,const std::vector<Colour> &c
     size_t table=size_t(WarriorNativePack::word(original,4))*4;
     unsigned first=(unsigned char)model.entries[2][0x4e],normal=(unsigned char)model.entries[2][0x4f];
     unsigned shadeFirst=(unsigned char)model.entries[2][0x50],shades=(unsigned char)model.entries[2][0x51];
-    if(first>keys.size() || normal>keys.size()-first || shadeFirst>keys.size() || shades>keys.size()-shadeFirst || shades>16){error="Invalid material binding counts.";return false;}
+    if(first>keys.size() || normal>keys.size()-first || shadeFirst>keys.size() || shades>keys.size()-shadeFirst || shades>MDL_SHADING_CAPACITY){error="Invalid material binding counts.";return false;}
     std::map<uint32_t,Colour> requested;
     for(const auto &c:colours) {
         if((c.key&0xe000001f)!=0x40000010 || !requested.emplace(c.key,c).second || c.r<0 || c.r>255 || c.g<0 || c.g>255 || c.b<0 || c.b>255){error="Invalid native material colour.";return false;}
@@ -114,7 +114,8 @@ inline bool recolour(WarriorNativePack::Pack &model,const std::vector<Colour> &c
         transformed[pair]=std::move(upload);
     }
     unsigned cursor=0;
-    for(unsigned j=shadeFirst;j<shadeFirst+shades;j++)cursor=std::max(cursor,textures[j].tbp+WarriorNativePack::word(textures[j].header,16));
+    for(unsigned j=shadeFirst;j<shadeFirst+shades;j++)if(textures[j].psm==0)
+        cursor=std::max(cursor,textures[j].tbp+WarriorNativePack::word(textures[j].header,16));
     std::vector<WarriorNativeTextureBindings::Texture> extras;
     for(unsigned j=shadeFirst;j<shadeFirst+shades;j++) {
         auto &list=groups[j];const auto originalUpload=textures[j].pixelUpload;
@@ -151,7 +152,14 @@ inline bool recolour(WarriorNativePack::Pack &model,const std::vector<Colour> &c
             WarriorNativePack::put(mesh,binding.offset,(word&~(0x3fffu<<5))|(found->tbp<<5));
         }
     }
-    if(shades+extras.size()>16 || textures.size()+extras.size()>128){error="These independent surface colors exceed the native shading capacity.";return false;}
+    unsigned shadeEnd=0,paletteEnd=0;
+    for(unsigned j=shadeFirst;j<shadeFirst+shades;j++)if(textures[j].psm==0)
+        shadeEnd=std::max(shadeEnd,textures[j].tbp+WarriorNativePack::word(textures[j].header,16));
+    for(const auto &t:extras)shadeEnd=std::max(shadeEnd,t.tbp+WarriorNativePack::word(t.header,16));
+    for(const auto &t:textures)if(!t.paletteUpload.empty())
+        paletteEnd=std::max(paletteEnd,t.cbp+WarriorNativePack::word(t.header,20));
+    if(shades+extras.size()>MDL_SHADING_CAPACITY || textures.size()+extras.size()>128 ||
+       MdlShading_Base(shadeEnd,paletteEnd)<0){error="These independent surface colors exceed the safe shading address space.";return false;}
     unsigned insert=shadeFirst+shades;
     if(extras.empty()) {
         for(unsigned j=shadeFirst;j<shadeFirst+shades;j++) {

@@ -42,6 +42,10 @@ The first displayed surface retains its saved recipe key. Additional palettes us
 
 Existing generated resources from builder versions 47 through 49 refresh to version 50 when the selected character is saved, including an unchanged Save all. Recipe content, routed filenames, form links, selected identity and unrelated library entries are preserved. Capacity failures reject the edit before publishing any model data.
 
+PC recolouring supports up to 64 shading rows when their actual address ranges fit. The stock bank remains at GS block `0x3D00`; larger banks grow down from `0x3D40`, leaving the normal 64×64 CLUT tint target and every normal/facial/fade palette upload intact. Creator validation and runtime binding share the same layout calculation, and both mesh and CPU seam references use the selected base. Indexed fade uploads inside some native shading ranges do not contribute to the shading-address cursor. The 128-entry texture-table limit and transactional rejection of genuine address exhaustion remain enforced.
+
+The PC renderer uploads a complete shading range once per draw instead of once per row; per-row lighting substitutions retain their original ordering. Expansion tests compare all recoloured mesh/facial ramps against isolated edits across mixed Zangya/Kefla SS/Chi-Chi/Pan, Broly/Goku, Caulifla/Goku and Kibitokai/Vegeta assemblies. They also protect texture windows, CPU seams and fade-only ramps, test order independence and reject invalid addresses without changing the model.
+
 The sanitizer regression checks byte-exact identity edits for all 241 donor models, single-surface edits for the 240 donors with structurally valid upload tables, and distinct material identities for all 23 palette-alias donors. One pre-existing malformed upload table remains rejected for actual edits. Multi-surface tests compare each material's mesh and facial-animation shading against an isolated edit and verify request-order independence and unchanged geometry. Costume/damage generation and a mixed Broly/Goku head are also covered.
 
 ### Blink and speech replacements

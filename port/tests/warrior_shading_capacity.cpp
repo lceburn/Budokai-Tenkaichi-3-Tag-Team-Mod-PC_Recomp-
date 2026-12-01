@@ -37,7 +37,7 @@ int main(int argc,char **argv) {
         }
         auto choices=saved;for(auto key:target)choices.push_back({key,91,53,28});
         auto changes=variant_colours(materials,choices,{},damage);auto painted=original;
-        assert(recolour(painted,changes,error) && (unsigned char)painted.entries[2][0x51]<=16);
+        assert(recolour(painted,changes,error) && (unsigned char)painted.entries[2][0x51]<=MDL_SHADING_CAPACITY);
         std::map<unsigned,Pack> isolated;
         for(const auto &m:materials)for(const auto &c:changes)if(m.key==c.key) {
             auto single=original;assert(recolour(single,{c},error));isolated.emplace(m.texture,std::move(single));
@@ -61,8 +61,8 @@ int main(int argc,char **argv) {
             if(entry==2)for(unsigned field:{0x4cu,0x4du,0x51u,0x52u})geometry[field]=a[field];
             assert(geometry==a);
         }
-        // Occupy every spare slot: genuine exhaustion must still fail without
-        // publishing a partial palette or overwriting a live shading ramp.
+        // Occupy every spare slot. Expanded banks may grow, but must not
+        // overwrite a live window, CPU seam or fade-only ramp.
         auto full=original;
         for(unsigned j=first;j<first+count;j++)if(!used.count(j)) {
             auto at=full.entries[10].size();full.entries[10].resize(at+88+3*48,'\0');
@@ -84,6 +84,8 @@ int main(int argc,char **argv) {
         bool windowRejected=!recolour(windows,changes,error);
         assert(windowRejected==fullRejected);
         if(windowRejected)assert(windows.entries==before);
+        else for(unsigned j=first;j<first+count;j++)if(!used.count(j))
+            assert(ramp(windows,textures[j].tbp)==textures[j].pixelUpload);
         std::vector<unsigned> unused;for(unsigned j=first;j<first+count;j++)if(!used.count(j))unused.push_back(j);
         if(!unused.empty()) {
             // Ramps referenced only by CPU-skinned seam triangles are live.
@@ -96,13 +98,15 @@ int main(int argc,char **argv) {
             }
             before=seamFull.entries;
             if(!recolour(seamFull,changes,error)){assert(seamFull.entries==before);seamGuarded++;}
+            else for(auto j:unused)assert(ramp(seamFull,textures[j].tbp)==textures[j].pixelUpload);
             // Fade-only resources must not be borrowed for surface colours.
             auto fadeFull=original;fadeFull.entries[2][0x52]=char(unused.front());
             fadeFull.entries[2][0x53]=char(unused.back()-unused.front()+1);before=fadeFull.entries;
             if(!recolour(fadeFull,changes,error)){assert(fadeFull.entries==before);fadeGuarded++;}
+            else for(unsigned j=unused.front();j<=unused.back();j++)assert(ramp(fadeFull,textures[j].tbp)==textures[j].pixelUpload);
         }
         models++;
     }
-    assert(models && bindings && guarded && seamGuarded && fadeGuarded);
-    std::cout<<"PASS shading capacity: "<<models<<" costume/damage models, "<<bindings<<" ramp comparisons, geometry preserved; full banks rejected atomically, CPU-seam and fade-only ramps protected\n";
+    assert(models && bindings);
+    std::cout<<"PASS shading capacity: "<<models<<" costume/damage models, "<<bindings<<" ramp comparisons, geometry preserved; expanded banks, CPU-seam and fade-only ramps protected\n";
 }

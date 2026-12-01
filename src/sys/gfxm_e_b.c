@@ -4,6 +4,9 @@
 #include "sys/gfx.h"
 #include "sys/heap.h"
 #include "sys/gfxm_e.h"
+#ifdef PORT
+#include "sys/mdl_shading.h"
+#endif
 
 /*
  * Battle object model binding and ground shadow, 0x1131D8..0x114860. See include/sys/gfxm_e.h.
@@ -186,6 +189,28 @@ void BtlObjMdl_BindFiles(ObjMdlObj *obj) {
         mdl->file->tbp = 0x3480;
         mdl->model->cbp = 0x3C00;
         mdl->model->cbp2 = 0x3D00;
+#ifdef PORT
+        /* Recoloured assemblies may need more than the stock sixteen ramps.
+           Match the creator's checked layout, including all palette uploads
+           (facial/fade aliases too), before rebasing mesh and seam CLUTs. */
+        {
+            u32 shadeEnd = 0, paletteEnd = 0;
+            u32 first = mdl->model->unk50[0], count = mdl->model->unk50[1];
+            for (i = 0; (u32)i < mdl->tex->count; i++) {
+                TexEntry *entry = &mdl->tex->ent[i];
+                if ((u32)i >= first && (u32)i - first < count && ((entry->tex0 >> 20) & 63) == 0) {
+                    u32 end = (u32)entry->tbpOfs + (u32)entry->tbpStep;
+                    if (end > shadeEnd) shadeEnd = end;
+                }
+                if (entry->clutSize > 0) {
+                    u32 end = (u32)entry->cbpOfs + (u32)entry->cbpStep;
+                    if (end > paletteEnd) paletteEnd = end;
+                }
+            }
+            i = MdlShading_Base(shadeEnd, paletteEnd);
+            if (i >= 0) mdl->model->cbp2 = i;
+        }
+#endif
         mdl->model->tbp2 = 0x3D40;
         mdl->model->unk68 = 0x3E40;
         mdl->model->alphaRow = BtlObjVis_AllocFreeBit();
