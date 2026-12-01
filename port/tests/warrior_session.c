@@ -181,6 +181,34 @@ int main(void) {
         assert(PortWarriors_Session(NULL,0) && PortGame_IsCustomCharacter(PORT_WARRIOR_FIRST_CHARACTER));
         puts("PASS: first-use session lookup initializes before choosing the character namespace");return 0;
     }
+    if(getenv("LIBRARY_TWELVE")) {
+        unsigned char *pack=NULL;unsigned size=0,base=0;char installed[12][WNP_ROOT_SIZE],room[WNP_ROOT_SIZE];
+        const char *selected[12];int grid[180][9],copy[180][9],index=0;
+        assert(PORT_WARRIOR_PLAYABLE_MAX==12 && PortWarriors_LocalCount()==12);
+        assert(PortGame_CharacterCount()==263 && !PortGame_IsCharacter(255));
+        for(i=0;i<12;i++) {
+            int c=PortWarriors_LocalCharacter(i);
+            assert(PortGame_IsCustomCharacter(c) && PortGame_WarriorIndex(c)==i);
+            assert(PortGame_WarriorFormTarget(c,0)==PortWarriors_LocalCharacter((i+1)%12));
+            assert(PortGame_ModelCharacter(PortGame_Model(c,0,0))==c);
+        }
+        memset(grid,0,sizeof(grid));for(i=155;i<180;i++)grid[i][0]=164;
+        memcpy(copy,grid,sizeof(grid));
+        assert(PortGame_WarriorGrid(grid,161,156)==161 && !memcmp(grid,copy,sizeof(grid)));
+        assert(PortGame_WarriorGrid(grid,161,180)==161);
+        assert(!memcmp(grid,copy,155*sizeof(grid[0])) && grid[155][1]==7 && grid[156][1]==5);
+        for(i=155;i<157;i++)for(int j=0;j<grid[i][1];j++)assert(grid[i][2+j]==PortWarriors_LocalCharacter(index++));
+        assert(index==12);
+        assert(WarriorNetPack_ExportLocal(11,&pack,&size,&base)==12 && base==11 && WarriorNetPack_Check(pack,size)==12);
+        assert(WarriorNetPack_CreateRoom(room));
+        assert(WarriorNetPack_Install(pack,size,room,0,installed,12)==12);
+        for(i=0;i<12;i++)selected[i]=installed[i];
+        assert(PortWarriors_Session(selected,12) && PortWarriors_LocalCount()==12);
+        for(i=0;i<12;i++)assert(PortGame_WarriorFormTarget(PORT_WARRIOR_SESSION_FIRST+i,0)==PORT_WARRIOR_SESSION_FIRST+(i+1)%12);
+        assert(PortWarriors_Session(NULL,0) && PortWarriors_LocalCount()==12);
+        assert(WarriorNetPack_RemoveRoom(room));WarriorNetPack_Free(pack);
+        puts("PASS twelve saved slots: stable IDs, skipped sentinel, linked-family roster paging, atomic full-grid rejection, twelve-form export/install/room restore");return 0;
+    }
     if(getenv("PACK_CLOSURE")) {
         unsigned char *pack=NULL;unsigned size=0,base=0;char installed[4][WNP_ROOT_SIZE],room[WNP_ROOT_SIZE];const char *selected[2];
         assert(PortWarriors_Count()==3);

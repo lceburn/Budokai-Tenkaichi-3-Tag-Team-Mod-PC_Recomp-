@@ -420,7 +420,7 @@ extern "C" int PortZwNative_Write(int field,uint32_t value) {
 }
 static int new_warrior(int copyForm,bool linkForm) {
     auto &l=library;if(l.process)return -1;
-    if(l.entries.size()>=PORT_WARRIOR_PLAYABLE_MAX){l.status="The saved library supports six custom characters/forms.";return -1;}
+    if(l.entries.size()>=PORT_WARRIOR_PLAYABLE_MAX){l.status="The saved library supports twelve custom characters/forms.";return -1;}
     Draft entry;
     if(copyForm>=0 && copyForm<int(l.entries.size())) {
         entry.edited=l.entries[copyForm].edited;entry.source=l.entries[copyForm].source;
@@ -484,7 +484,7 @@ static int save_native_stock() {
     }
     if(!fresh || !WarriorNativeSources::generation_available(l.root))return 0;
     if(!WarriorNativeBuild::ensure_library(l.root,l.status))return -1;
-    if(l.entries.size()>PORT_WARRIOR_PLAYABLE_MAX){l.status="The saved library supports six custom characters/forms.";return -1;}
+    if(l.entries.size()>PORT_WARRIOR_PLAYABLE_MAX){l.status="The saved library supports twelve custom characters/forms.";return -1;}
     for(const auto &e:l.entries)if(!e.fresh) {
         std::string current;
         if(!read(e.source/"warrior.txt",current) || current!=e.original.raw) {

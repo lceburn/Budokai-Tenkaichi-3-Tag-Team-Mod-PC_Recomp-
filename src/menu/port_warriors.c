@@ -161,6 +161,7 @@ static void zw_update(void) {
     }
     if(page==ZW_LIBRARY) {
         Ps_Move(&libraryRow,PortZwNative_Count()+2);
+        if(side)libraryRow=zw_page_choice_rows(libraryRow,PortZwNative_Count()+2,side,8);
         if(pressed&PADG_TRIANGLE) {if(PortZwNative_Dirty())zw_page(ZW_DISCARD);else zw_end();}
         else if((pressed&PADG_CIRCLE) && libraryRow>0 && libraryRow<=PortZwNative_Count()) {
             warrior=libraryRow-1;zw_name(warrior,value,sizeof(value));
@@ -332,7 +333,7 @@ static void zw_draw(void) {
         }
         Ps_Prompt(0,"Create / Edit");Ps_Prompt(2,"Back");
         if(libraryRow>0 && libraryRow<=PortZwNative_Count()){Ps_Prompt(1,"Duplicate");Ps_Prompt(4,"Delete");}
-        Ps_Copy(line,"Choose a warrior to edit, or create a new one.",sizeof(line));
+        Ps_Copy(line,"Choose a warrior to edit. Left/Right: page.",sizeof(line));
     }else if(page==ZW_EDIT) {
         static char *tabs[]={"WARRIOR","PARTS","MOVES","FORMS"};
         for(i=0;i<4;i++) {

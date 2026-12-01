@@ -157,7 +157,7 @@ def main():
         'Native LAN/online rooms support ordinary fighters and saved customs in the standard picker.\n'
         'Selected customs and linked transformations download for the room only; other players are not added to your saved library.\n'
         'Creator sources are prepared from your local BT4 data during installation/update; no BT3 creator is needed.\n'
-        'The saved library supports six custom characters/forms. Room capacity is nineteen custom forms total, counting base fighters and transformations.\n'
+        'The saved library supports twelve custom characters/forms. Room capacity is nineteen custom forms total, counting base fighters and transformations.\n'
         'In Z Warriors, Square duplicates a saved fighter as an independent editable copy.\n'
         'Your saves are in saves/. Setup copies imported saves; it never changes the original.\n'
         'English and Spanish mod menus are included. Disc audio comes from your selected disc.\n'
@@ -168,7 +168,7 @@ def main():
     release = dict(version=f'beta.{args.version}' + ('-experimental' if args.experimental_startup else ''),
                    platform=args.platform+'-x86_64', release_sequence=args.release_sequence)
     release['creator'] = {'schema': 1, 'source': 'local-bt4', 'online_custom': True,
-                          'room_form_limit': 19, 'downloads': 'session-only'}
+                          'local_form_limit': 12, 'room_form_limit': 19, 'downloads': 'session-only'}
     if args.effect_diagnostic:release['diagnostic']='rematch-effect-lifecycle-v1'
     if args.net_diagnostic:release['diagnostic']='network-desync-v3'
     if args.experimental_startup:

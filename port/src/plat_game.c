@@ -223,15 +223,21 @@ int PortGame_WarriorGrid(void *cells,int count,int capacity) {
     }while(changed);
     for(i=0;i<n;i++)if(groups[i]==i) {
         int forms=0;for(j=0;j<n;j++)if(groups[j]==i)forms++;
-        if(forms>7)return count; /* The native grid cell has seven form entries. */
-        added++;
+        added+=(forms+6)/7; /* Long families occupy multiple seven-form cells. */
     }
     while(end>0 && grid[end-1][0]==164)end--; /* native filler marker */
     padded=(end+added+6)/7*7;
     if(padded>capacity)return count; /* No partial writes on a full roster. */
     for(i=0;i<n;i++)if(groups[i]==i) {
         int forms=0;memset(grid[end],0,sizeof(grid[end]));grid[end][0]=localPicker?PortWarriors_LocalCharacter(i):PortGame_WarriorCharacter(i);
-        for(j=0;j<n;j++)if(groups[j]==i)grid[end][2+forms++]=localPicker?PortWarriors_LocalCharacter(j):PortGame_WarriorCharacter(j);
+        for(j=0;j<n;j++)if(groups[j]==i) {
+            int character=localPicker?PortWarriors_LocalCharacter(j):PortGame_WarriorCharacter(j);
+            if(forms==7) {
+                grid[end++][1]=forms;forms=0;
+                memset(grid[end],0,sizeof(grid[end]));grid[end][0]=character;
+            }
+            grid[end][2+forms++]=character;
+        }
         grid[end][1]=forms>1?forms:0;end++;
     }
     while(end<padded){memset(grid[end],0,sizeof(grid[end]));grid[end++][0]=164;}

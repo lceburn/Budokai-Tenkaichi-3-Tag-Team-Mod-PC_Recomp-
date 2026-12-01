@@ -26,8 +26,12 @@ int main() {
     assert(PortZwNative_Duplicate(0)==3);
     assert(PortZwNative_Duplicate(0)==4);
     assert(PortZwNative_Duplicate(0)==5);
-    assert(PortZwNative_Duplicate(0)==-1 && library.entries.size()==6);
+    for(int i=6;i<PORT_WARRIOR_PLAYABLE_MAX;i++)assert(PortZwNative_Duplicate(0)==i);
+    assert(PortZwNative_Duplicate(0)==-1 && library.entries.size()==PORT_WARRIOR_PLAYABLE_MAX);
     assert(library.entries[0].edited.raw==original);
+    library.entries.resize(PORT_WARRIOR_PLAYABLE_MAX-1);
+    assert(PortZwNative_New(-1)==PORT_WARRIOR_PLAYABLE_MAX-1);
+    assert(PortZwNative_New(-1)==-1 && library.entries.size()==PORT_WARRIOR_PLAYABLE_MAX);
     library.entries.resize(1);patch_field(library.entries[0].edited,"form1","");
     assert(PortZwNative_New(0)==1); /* Existing linked-form command still links both directions. */
     assert(!library.entries[0].edited.get("form1").empty());

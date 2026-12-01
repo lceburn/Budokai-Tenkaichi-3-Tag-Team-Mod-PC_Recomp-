@@ -61,3 +61,8 @@ with tempfile.TemporaryDirectory() as work:
     before={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'mods').rglob('*') if p.is_file()}
     subprocess.run([str(exe)],env=os.environ|{'BT3_DATA':str(root),'BT3_WARRIOR_MODELS':'1','PACK_CLOSURE':'1'},check=True)
     assert before=={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'mods').rglob('*') if p.is_file()}
+    for i in range(12):fighter(root/f'mods/Twelve{i:02d}',f'Twelve {i}',f'Twelve{(i+1)%12:02d}')
+    (root/'mods/enabled.txt').write_text(''.join(f'Twelve{i:02d}\n' for i in range(12)))
+    before={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'mods').rglob('*') if p.is_file()}
+    subprocess.run([str(exe)],env=os.environ|{'BT3_DATA':str(root),'BT3_WARRIOR_MODELS':'1','LIBRARY_TWELVE':'1'},check=True)
+    assert before=={str(p.relative_to(root)):hashlib.sha256(p.read_bytes()).hexdigest() for p in (root/'mods').rglob('*') if p.is_file()}
