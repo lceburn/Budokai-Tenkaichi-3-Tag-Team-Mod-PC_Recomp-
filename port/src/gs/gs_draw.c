@@ -58,6 +58,18 @@ extern int gPortMusicPercent, gPortSePercent, gPortVoicePercent, gPortStagePerce
 
 static GsBackend *sBackend;
 
+/* A simulation-only tick still swaps the game's buffers. An empty redraw
+   (network wait, or a repeated interpolated picture) must show the buffer we
+   actually rendered, not the possibly unwritten buffer of that newer tick. */
+static int sPresentedFbp = -1;
+static void frame_present(void) {
+    int requested = gGsMainFbp;
+    if (gsDrawCount != 0) sPresentedFbp = requested;
+    else if (sPresentedFbp >= 0) gGsMainFbp = sPresentedFbp;
+    sBackend->frameEnd();
+    gGsMainFbp = requested;
+}
+
 /* The last picture again, with the overlay on it (Port_UiBanner, ui.cpp), and the window's events taken: for the
    game's thread while it waits inside a blank (the start of an online match, gs/net.c), so that the window shows
    something and does not look hung. The frame being recorded is set aside and left as it was for the blank's own
@@ -76,7 +88,7 @@ void Gs_HoldFrame(void) {
     }
     Gs_RenderIdle(); /* (from the game's thread: the list and the back end are the render thread's while it runs one) */
     gsDrawCount = gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = 0;
-    sBackend->frameEnd();
+    frame_present();
     gsDrawCount = draws;
     gsVertCount = verts;
     gsVuVertCount = vuVerts;
@@ -5045,7 +5057,7 @@ static void interp_show(int step) {
            pictures keep coming at the same rate: a frame counter's lows, and a display that follows the pictures'
            rate (G-Sync, FreeSync), no longer see a tick's worth of nothing at every cut. */
         uint64_t t0 = gpu_now();
-        sBackend->frameEnd();
+        frame_present();
         interp_cost(gpu_now() - t0);
         interp_present_log(step < sInterpSteps ? 'D' : 'R');
         if (step >= sInterpSteps) {
@@ -5072,7 +5084,7 @@ static void interp_show(int step) {
         gsVuUni = sInterpBlend;
         if (getenv("BT3_INTERP_REALONLY") == NULL) { /* (testing: only the ticks' real pictures are shown, numbered as without in-between pictures) */
             uint64_t t0 = gpu_now();
-            sBackend->frameEnd();
+            frame_present();
             interp_cost(gpu_now() - t0);
         } else {
             gsVertCount = gsVuVertCount = gsVuIdxCount = gsVuUniCount = gsDrawCount = 0; /* (as the back end leaves them) */
@@ -5087,7 +5099,7 @@ static void interp_show(int step) {
         interp_wall_real();
         {
             uint64_t t0 = gpu_now();
-            sBackend->frameEnd();
+            frame_present();
             interp_cost(gpu_now() - t0);
         }
         interp_wall_restore();
@@ -5369,7 +5381,7 @@ void GsGpu_FrameEnd(void) {
                 }
             }
             t1 = gpu_now();
-            sBackend->frameEnd();
+            frame_present();
             interp_cost(gpu_now() - t1);
             interp_present_log('S');
             scale_apply();
