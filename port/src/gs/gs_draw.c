@@ -5223,7 +5223,7 @@ void GsGpu_InterpFlush(void) { /* (the name Port_VBlank knew it by) */
  * picture is finished, the NEXT tick is computed without being drawn (its drawing is left out the way a re-run
  * frame's is: GS_NO_PICTURE) and nothing is shown for it; the grid (plat_stub.c: a blank that is already due is
  * not waited for) then catches up. At most kSkipMax ticks in a row, so that something is shown at least every
- * fifth tick; a machine too slow for that slows down as before. Setting "frame_skip" (F1, Video), on by default.
+ * fifth tick; a machine too slow for that slows down as before. Setting "frame_skip" (F1, Video), off by default.
  * Only helps where the showing is what takes the time (a weak graphics chip), not the computing. */
 int gsSkipFrame;
 static int sSkipOn = -1, sSkipRun;
@@ -5231,7 +5231,7 @@ static unsigned sSkipped; /* (BT3_GS_VERBOSE) */
 
 int GsDraw_FrameSkip(void) {
     if (sSkipOn < 0) {
-        sSkipOn = getenv("BT3_FRAME_SKIP") != NULL ? atoi(getenv("BT3_FRAME_SKIP")) != 0 : Port_Setting("frame_skip", 1) != 0;
+        sSkipOn = getenv("BT3_FRAME_SKIP") != NULL ? atoi(getenv("BT3_FRAME_SKIP")) != 0 : Port_Setting("frame_skip", 0) != 0;
     }
     return sSkipOn;
 }

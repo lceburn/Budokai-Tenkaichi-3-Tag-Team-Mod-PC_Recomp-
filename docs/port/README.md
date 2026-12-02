@@ -1688,7 +1688,7 @@ picture and has no other clock; a machine that needs longer than a tick to show 
 - At most four ticks in a row, so something is shown at least every fifth; slower than that, the game slows down
   as before. Not while the settings window is open, not with BT3_UNCAPPED or BT3_SHOT.
 - No in-between picture is made across a skipped tick (the previous tick's lists are forgotten).
-- Setting `frame_skip`, on by default: F1, Video, "Skip pictures instead of slowing down". BT3_FRAME_SKIP=0|1;
+- Setting `frame_skip`, off by default: F1, Video, "Skip pictures instead of slowing down". BT3_FRAME_SKIP=0|1;
   BT3_SKIP_FORCE=1 leaves out every other tick whatever the clock says (testing; what "choppy" looks like).
 - Measured on an integrated GPU at 8x in a stretch where a picture takes about 33 ms (a recorded session, 15
   seconds): off, 29.9 vertical blanks a second, half speed, 30 pictures a second; on, 60.1 blanks a second, full

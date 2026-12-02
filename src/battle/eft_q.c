@@ -1113,6 +1113,22 @@ void EftFlash_Reset(EftQTask *task) {
     BtlTask_SetDead(task);
 }
 
+#ifdef PORT
+/* The technique still owns its original fade/hold lifecycle. Only its white
+   overlay is reduced: 0.05 seconds up, 0.25 down, no hold, at most 40% opaque.
+   Coloured overlays retain their authored presentation. */
+static f32 EftFlash_VisualAlpha(const EftFlash *w, f32 nativeAlpha) {
+    f32 envelope, peak;
+    if (w->arg.color.x != 255.0f || w->arg.color.y != 255.0f || w->arg.color.z != 255.0f)
+        return nativeAlpha;
+    if (w->visualFrames >= 9.0f) return 0.0f;
+    envelope = w->visualFrames < 1.5f ? w->visualFrames / 1.5f : (9.0f - w->visualFrames) / 7.5f;
+    peak = w->arg.color.w;
+    if (peak > 51.2f) peak = 51.2f; /* GS alpha 128 is fully opaque. */
+    return peak * envelope;
+}
+#endif
+
 /* Task update: fade in, hold, fade out. The hold lasts until its time has run AND, for a flash started by the
  * manager, the fighter's member flag (BtlCharApi_GetMemberUnk60) is set and the rush finish is in state 0 or 2;
  * a waiting flash (arg.wait) ends its hold when the rush finish reaches state 2. 180 frames end it regardless. */
@@ -1125,6 +1141,9 @@ void EftFlash_Update(EftQTask *task) {
     if (w->pause != 0) {
         return;
     }
+#ifdef PORT
+    if (w->visualFrames < 9.0f) w->visualFrames += 1.0f;
+#endif
     switch (task->step) {
     case 0:
         w->arg.in -= 1.0f;
@@ -1189,6 +1208,9 @@ void EftFlash_Draw(EftQTask *task) {
     OtEntry *e;
 
     Vec4_Lerp((Vec4 *)&col, (Vec4 *)&clear, (Vec4 *)&w->arg.color, w->fade);
+#ifdef PORT
+    col.w = EftFlash_VisualAlpha(w, col.w);
+#endif
     p = (EftQSpritePkt *)gOtCur;
     gOtCur = (u32 *)(p + 1);
     p->dmaTag = 0x20000003;

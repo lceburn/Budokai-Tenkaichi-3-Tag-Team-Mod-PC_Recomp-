@@ -252,7 +252,8 @@ typedef struct EftFlash {
     /* 0x3C */ s32 pause;       /* nonzero freezes the task (EftFlash_SetPause) */
     /* 0x40 */ s32 phase;       /* 1 fading in, 2 holding, 4 fading out (EftFlash_GetPhase) */
     /* 0x44 */ s32 frames;      /* frames spent holding; 180 forces the fade-out */
-    /* 0x48 */ u8 unk48[8];
+    /* 0x48 */ f32 visualFrames; /* PC white-overlay envelope; does not shorten the task */
+    /* 0x4C */ u8 unk4C[4];
 } EftFlash; /* size 0x50 */
 
 /* gEftFlash: 0x10 bytes from the effect pool. */
