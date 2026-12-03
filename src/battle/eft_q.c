@@ -1115,16 +1115,16 @@ void EftFlash_Reset(EftQTask *task) {
 
 #ifdef PORT
 /* The technique still owns its original fade/hold lifecycle. Only its white
-   overlay is reduced: 0.05 seconds up, 0.25 down, no hold, at most 40% opaque.
+   overlay is reduced: 0.05 seconds up, 0.20 down, no hold, at most 30% opaque.
    Coloured overlays retain their authored presentation. */
 static f32 EftFlash_VisualAlpha(const EftFlash *w, f32 nativeAlpha) {
     f32 envelope, peak;
     if (w->arg.color.x != 255.0f || w->arg.color.y != 255.0f || w->arg.color.z != 255.0f)
         return nativeAlpha;
-    if (w->visualFrames >= 9.0f) return 0.0f;
-    envelope = w->visualFrames < 1.5f ? w->visualFrames / 1.5f : (9.0f - w->visualFrames) / 7.5f;
+    if (w->visualFrames >= 7.5f) return 0.0f;
+    envelope = w->visualFrames < 1.5f ? w->visualFrames / 1.5f : (7.5f - w->visualFrames) / 6.0f;
     peak = w->arg.color.w;
-    if (peak > 51.2f) peak = 51.2f; /* GS alpha 128 is fully opaque. */
+    if (peak > 38.4f) peak = 38.4f; /* GS alpha 128 is fully opaque. */
     return peak * envelope;
 }
 #endif
@@ -1142,7 +1142,7 @@ void EftFlash_Update(EftQTask *task) {
         return;
     }
 #ifdef PORT
-    if (w->visualFrames < 9.0f) w->visualFrames += 1.0f;
+    if (w->visualFrames < 7.5f) w->visualFrames += 1.0f;
 #endif
     switch (task->step) {
     case 0:

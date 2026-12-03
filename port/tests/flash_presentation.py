@@ -49,8 +49,8 @@ static void scenario(int kind) {
         assert(!memcmp(&a,&b,offsetof(EftFlash,visualFrames)));
         assert(!memcmp(&ma,&mb,sizeof ma));
         assert(ta.step==tb.step && ta.dead==tb.dead);
-        assert(EftFlash_VisualAlpha(&a,200)>=0 && EftFlash_VisualAlpha(&a,200)<=51.2f);
-        if(a.visualFrames>=9)assert(EftFlash_VisualAlpha(&a,200)==0);
+        assert(EftFlash_VisualAlpha(&a,200)>=0 && EftFlash_VisualAlpha(&a,200)<=38.4f);
+        if(a.visualFrames>=7.5f)assert(EftFlash_VisualAlpha(&a,200)==0);
         if(ta.dead)break;
         if(frame==279)assert(0);
     }
@@ -60,13 +60,13 @@ int main(void) {
     assert(sizeof(EftFlash)==0x50 && offsetof(EftFlash,visualFrames)==0x48);
     EftFlash f={0};f.arg.color=(EftQVec){255,255,255,255};
     f.visualFrames=0;assert(EftFlash_VisualAlpha(&f,255)==0);
-    f.visualFrames=1.5f;assert(fabsf(EftFlash_VisualAlpha(&f,255)-51.2f)<.001f);
-    f.visualFrames=5.25f;assert(fabsf(EftFlash_VisualAlpha(&f,255)-25.6f)<.001f);
-    f.visualFrames=9;assert(EftFlash_VisualAlpha(&f,255)==0);
+    f.visualFrames=1.5f;assert(fabsf(EftFlash_VisualAlpha(&f,255)-38.4f)<.001f);
+    f.visualFrames=4.5f;assert(fabsf(EftFlash_VisualAlpha(&f,255)-19.2f)<.001f);
+    f.visualFrames=7.5f;assert(EftFlash_VisualAlpha(&f,255)==0);
     f.visualFrames=1.5f;f.arg.color.w=20;assert(EftFlash_VisualAlpha(&f,255)==20);
     f.arg.color.x=0;assert(EftFlash_VisualAlpha(&f,77)==77);
     scenario(0);scenario(1);
-    puts("PASS: 0.3s/40% white envelope, coloured effects, pause, unchanged native task timing and layout");
+    puts("PASS: 0.25s/30% white envelope, coloured effects, pause, unchanged native task timing and layout");
 }
 '''
 skip_prefix = r'''

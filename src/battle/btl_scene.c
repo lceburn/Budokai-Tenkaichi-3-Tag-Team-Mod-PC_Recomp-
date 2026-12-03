@@ -599,7 +599,17 @@ s32 BtlScene_IsEffectHidden(s32 objId, s32 kind) {
         }
     }
     if (kind == 0) {
-        if (BtlCharApi_AnyCamPriority()) {
+        s32 hideForCamera = BtlCharApi_AnyCamPriority();
+#ifdef PORT
+        /* A technique's startup camera does not remove live projectiles.
+           Keep their sprites/trails visible during battle, while retaining
+           the owner-hidden/changing tests above and rush/transition hiding. */
+        if (BtlGame_IsFighting() && BtlStage_IsReady() &&
+            !(Battle_GetWork()->flags & BATTLE_FLAG_LOADING) && BtlCharApi_IsFighter(objId)) {
+            hideForCamera = 0;
+        }
+#endif
+        if (hideForCamera) {
             result = 1;
         } else if (BtlCharApi_IsInRushSequence(0)) {
             result = 1;
