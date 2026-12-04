@@ -28,6 +28,8 @@ static struct {unsigned flags;} battle;
 static void *Battle_GetWork_unused;
 #define Battle_GetWork() (&battle)
 static int member;
+static unsigned fxOff;
+static int Port_FxOff(int bit) {return (fxOff & (unsigned)bit)!=0;}
 static int BtlCharApi_GetMemberUnk60(int side) {(void)side;return member;}
 static void BtlTask_SetDead(EftQTask *t) {t->dead=1;}
 '''
@@ -66,7 +68,17 @@ int main(void) {
     f.visualFrames=1.5f;f.arg.color.w=20;assert(EftFlash_VisualAlpha(&f,255)==20);
     f.arg.color.x=0;assert(EftFlash_VisualAlpha(&f,77)==77);
     scenario(0);scenario(1);
-    puts("PASS: 0.25s/30% white envelope, coloured effects, pause, unchanged native task timing and layout");
+    fxOff=256;
+    for(int frame=0;frame<100;frame++) {
+        f.arg.color=(EftQVec){255,255,255,255};f.visualFrames=frame;
+        assert(EftFlash_VisualAlpha(&f,255)==0);
+        f.arg.color.y=100;assert(EftFlash_VisualAlpha(&f,77)==77);
+    }
+    scenario(0);scenario(1);
+    f.arg.color=(EftQVec){255,255,255,255};f.visualFrames=1.5f;
+    fxOff=0;assert(fabsf(EftFlash_VisualAlpha(&f,255)-38.4f)<.001f);
+    fxOff=255;assert(fabsf(EftFlash_VisualAlpha(&f,255)-38.4f)<.001f);
+    puts("PASS: white flash on/off, 0.25s/30% enabled envelope, coloured effects, pause, unchanged native task timing and layout");
 }
 '''
 skip_prefix = r'''

@@ -2638,8 +2638,8 @@ int GsDraw_FullscreenEvent(const SDL_Event *ev) {
    scale, the effects switched off and the glow are shared state; the shape, the full screen and the display
    are the window's. */
 /* For the game's code: whether an effect of the settings window is switched off (the bits of fx_off). Asked by the
-   one effect that is left out where the game draws it and not here: the blur while the view turns (32,
-   src/sys/gfxm_a.c StgPanBlur_Draw), which is several passes through work buffers. */
+   effects left out where the game draws them: movement blur (32), weather (64/128),
+   and white attack screen flashes (256). */
 int Port_FxOff(int bit) {
     return (gsFxOff & (unsigned)bit) != 0;
 }
@@ -2682,7 +2682,7 @@ void GsGpu_SetSettings(const PortVideo *v) {
     if (v->fullscreen != now.fullscreen) {
         GsDraw_FullscreenSet(v->fullscreen);
     }
-    gsFxOff = (unsigned)v->fxOff & 255;
+    gsFxOff = (unsigned)v->fxOff & 511;
     gsGlowPercent = v->glow;
     gsGlarePercent = v->glare;
     gsSharpBlur = v->sharpBlur;
@@ -2776,7 +2776,7 @@ int GsGpu_Init(void) {
         }
     }
     gsWhite = sb->whiteTex();
-    gsFxOff = (unsigned)(getenv("BT3_FX_OFF") != NULL ? atoi(getenv("BT3_FX_OFF")) : Port_Setting("fx_off", 0)) & 255;
+    gsFxOff = (unsigned)(getenv("BT3_FX_OFF") != NULL ? atoi(getenv("BT3_FX_OFF")) : Port_Setting("fx_off", 0)) & 511;
     gsGlowPercent = getenv("BT3_GLOW") != NULL ? atoi(getenv("BT3_GLOW")) : Port_Setting("glow", GLOW_DEFAULT);
     /* (one strength for both until 2026-10-21: a saved "glow" is the glare's too until it has its own) */
     gsGlarePercent = getenv("BT3_GLARE") != NULL ? atoi(getenv("BT3_GLARE")) : Port_Setting("glare", gsGlowPercent);

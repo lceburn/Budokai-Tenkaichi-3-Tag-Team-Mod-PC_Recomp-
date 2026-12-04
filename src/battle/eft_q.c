@@ -1118,9 +1118,11 @@ void EftFlash_Reset(EftQTask *task) {
    overlay is reduced: 0.05 seconds up, 0.20 down, no hold, at most 30% opaque.
    Coloured overlays retain their authored presentation. */
 static f32 EftFlash_VisualAlpha(const EftFlash *w, f32 nativeAlpha) {
+    extern int Port_FxOff(int bit);
     f32 envelope, peak;
     if (w->arg.color.x != 255.0f || w->arg.color.y != 255.0f || w->arg.color.z != 255.0f)
         return nativeAlpha;
+    if (Port_FxOff(256)) return 0.0f;
     if (w->visualFrames >= 7.5f) return 0.0f;
     envelope = w->visualFrames < 1.5f ? w->visualFrames / 1.5f : (7.5f - w->visualFrames) / 6.0f;
     peak = w->arg.color.w;

@@ -1505,6 +1505,12 @@ static void effects_tab(PortVideo &v) {
         }
     }
     ImGui::Spacing();
+    bool noWhiteFlash = (v.fxOff & 256) != 0;
+    if (ImGui::Checkbox("Disable super/ultimate white screen flash", &noWhiteFlash)) {
+        v.fxOff = (v.fxOff & ~256) | (noWhiteFlash ? 256 : 0);
+    }
+    ImGui::SetItemTooltip("Hide white screen flashes during attacks in every mode. Other effects and attack timing stay unchanged.");
+    ImGui::Spacing();
     ImGui::SliderInt("Glow strength", &v.glow, 0, 200, "%d%%", ImGuiSliderFlags_AlwaysClamp);
     ImGui::SetItemTooltip("The glow around characters and things (a Super Saiyan's hair, auras).\n"
                           "100%% is what the PlayStation 2 draws; the default here is 60%%.");
