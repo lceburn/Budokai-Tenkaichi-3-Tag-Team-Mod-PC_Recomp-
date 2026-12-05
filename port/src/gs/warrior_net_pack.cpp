@@ -202,11 +202,15 @@ extern "C" int WarriorNetPack_Install(const void *data,unsigned size,const char 
         for(size_t i=0;i<forms.size();i++) {
             auto &f=forms[i];auto dir=room/folder(owner,(int)i);
             if(!fs::create_directory(dir))throw 1;created.push_back(dir);
-            std::string built="#warrior 1\n",identity="name="+f.name+"\nstyle="+f.style+"\nvoice="+f.voice+"\nrules="+(f.rules?"bt4\n":"bt3\n");
+            std::string built="#warrior 1\n",identity="name="+f.name+"\nstyle="+f.style+"\nvoice="+f.voice+"\n";
             static const char *names[]={"blast1_1name","blast1_2name","blast2_1name","blast2_2name","ultimatename"};
             for(int s=0;s<5;s++)if(!f.attack[s].empty())identity+=std::string(names[s])+"="+f.attack[s]+"\n";
             if(f.aura>=0){char rgb[16];snprintf(rgb,sizeof(rgb),"%02x%02x%02x",f.aura&255,(f.aura>>8)&255,(f.aura>>16)&255);identity+="aura="+std::string(rgb)+"\n";}
-            std::string mod="mode=new\n";
+            /* The registry reads the resource profile from mod.txt. Putting it
+               in the recipe silently falls back to BT3's table layout: BT4
+               rushes can then queue a nonexistent partner and never release
+               the battle's model-loading stop. Both transfer paths install here. */
+            std::string mod=std::string("mode=new\nrules=")+(f.rules?"bt4\n":"bt3\n");
             for(int s=0;s<4;s++){mod+="trans"+std::to_string(s)+"=";for(int v:f.field[s])mod+=std::to_string(v)+",";
                 mod+=(f.target[s]<0?"-1":"@"+folder(owner,f.target[s]));mod+='\n';}
             for(int role=0;role<PORT_WARRIOR_FILE_ROLES;role++)if(f.resource[role].size) {

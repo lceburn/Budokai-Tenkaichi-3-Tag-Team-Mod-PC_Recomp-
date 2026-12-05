@@ -200,7 +200,7 @@ def note():
         for line in lines[seen.get(name,0):]:
             if line.startswith('tagnet') and not re.search(r'frame \d+, confirmed \d+,',line):timeline.append((time.time(),name,line))
         seen[name]=len(lines)
-expected={1:['PASS 105'],2:['PASS 206'],3:['PASS check=99'],4:['PASS check=99'],6:['PASS check=99'],7:['PASS check=99'],8:['PASS 801','PASS 802','PASS 803'],10:['PASS 2510'],12:['PASS 2512']}
+expected={1:['PASS 105'],2:['PASS 206'],3:['PASS check=99'],4:['PASS check=99'],6:['PASS check=99'],7:['PASS check=99'],8:['PASS 801','PASS 802','PASS 803'],10:['PASS 2510'],12:['PASS 2512'],13:['PASS check=99']}
 if a.party and a.rounds:expected[9]=['PASS 2500','PASS 2501']
 
 libraries={}

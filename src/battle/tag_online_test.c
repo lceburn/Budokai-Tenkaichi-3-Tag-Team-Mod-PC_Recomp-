@@ -70,6 +70,15 @@ void TagOnline_TestTick(void) {
         }
     }
     if(!mode || !BtlSeq_IsFighting() || complete)return;
+    if(mode==13) {
+        /* Exercise the normal room's gauntlet with the same directed rush
+           on both peers, including networked resource-load handshakes. */
+        if(TagSession_Mode()==TAG_MODE_GAUNTLET) {
+            extern void TagModeRush_TestTick(void);TagModeRush_TestTick();
+            if(complete)BattleResult_Set(BTL_RESULT_ABORT,0);
+        }
+        return;
+    }
     tick++;a=BtlChar_Get(0);b=BtlChar_Get(2);
     if(mode==3 || mode==4) {extern void TagBeam_TestTick(s32);TagBeam_TestTick(tick);return;}
     if(mode==6 || mode==7) {extern void TagCinema_MatrixTick(s32);TagCinema_MatrixTick(tick);return;}
