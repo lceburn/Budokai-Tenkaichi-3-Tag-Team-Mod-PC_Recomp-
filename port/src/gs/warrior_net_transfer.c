@@ -1,5 +1,6 @@
 #include "../../include/warrior_net_transfer.h"
 #include "../../include/warrior_net_pack.h"
+#include "../../include/warrior_net_recipe.h"
 #include "../../include/plat_warriors.h"
 #include "../../third_party/monocypher/monocypher.h"
 #include <stdlib.h>
@@ -13,15 +14,17 @@ static void wire32(unsigned char *out,unsigned value) {
     out[2]=(unsigned char)(value>>8);out[3]=(unsigned char)value;
 }
 void Wnt_SendCancel(WntSend *s) {if(s)memset(s,0,sizeof(*s));}
-int Wnt_SendBegin(WntSend *s,const void *data,unsigned size,unsigned id,
-                  unsigned generation,unsigned forms,uint64_t now) {
+static int send_begin(WntSend *s,const void *data,unsigned size,unsigned id,
+                  unsigned generation,unsigned forms,uint64_t now,int recipe) {
     if(!s || s->state || s->data || !data || !id || !generation ||
-       size<12 || size>WNP_MAX_BYTES || !forms || forms>PORT_WARRIOR_PLAYABLE_MAX ||
-       now>UINT64_MAX-WNT_TIMEOUT_MS || WarriorNetPack_Check(data,size)!=(int)forms)return 0;
+       size<12 || size>(recipe?WNR_MAX_BYTES:WNP_MAX_BYTES) || !forms || forms>PORT_WARRIOR_PLAYABLE_MAX ||
+       now>UINT64_MAX-WNT_TIMEOUT_MS || (recipe?WarriorNetRecipe_Check(data,size):WarriorNetPack_Check(data,size))!=(int)forms)return 0;
     memset(s,0,sizeof(*s));s->data=data;s->size=size;s->id=id;
     s->generation=generation;s->forms=forms;s->state=WNT_SEND_BEGIN;
     s->deadline=now+WNT_TIMEOUT_MS;Wnt_Digest(data,size,s->hash);return 1;
 }
+int Wnt_SendBegin(WntSend *s,const void *data,unsigned size,unsigned id,unsigned generation,unsigned forms,uint64_t now){return send_begin(s,data,size,id,generation,forms,now,0);}
+int Wnt_SendBeginRecipe(WntSend *s,const void *data,unsigned size,unsigned id,unsigned generation,unsigned forms,uint64_t now){return send_begin(s,data,size,id,generation,forms,now,1);}
 int Wnt_SendStep(WntSend *s,WntEmit emit,void *context,uint64_t now) {
     unsigned char wire[12+WNT_CHUNK];unsigned n,amount=0;int kind;
     if(!s || !emit)return -1;
@@ -82,13 +85,16 @@ int Wnt_Chunk(WntReceive *r,unsigned id,unsigned generation,unsigned offset,
     memcpy(r->data+r->received,data,size);r->received+=size;
     r->deadline=now+WNT_TIMEOUT_MS;return 1;
 }
-int Wnt_Finish(WntReceive *r,unsigned id,unsigned generation,uint64_t now) {
+static int finish(WntReceive *r,unsigned id,unsigned generation,uint64_t now,int recipe) {
     unsigned char hash[WNT_HASH];
     if(!r || Wnt_Expire(r,now) || r->state!=WNT_RECEIVING || r->id!=id || r->generation!=generation ||
        r->received!=r->size)return 0;
     Wnt_Digest(r->data,r->size,hash);
-    if(crypto_verify32(hash,r->hash) || WarriorNetPack_Check(r->data,r->size)!=(int)r->forms) {
+    if(crypto_verify32(hash,r->hash) || (recipe?WarriorNetRecipe_Check(r->data,r->size):WarriorNetPack_Check(r->data,r->size))!=(int)r->forms) {
         Wnt_Cancel(r);return 0;
     }
     r->state=WNT_VERIFIED;return 1;
 }
+
+int Wnt_Finish(WntReceive *r,unsigned id,unsigned generation,uint64_t now){return finish(r,id,generation,now,0);}
+int Wnt_FinishRecipe(WntReceive *r,unsigned id,unsigned generation,uint64_t now){return finish(r,id,generation,now,1);}

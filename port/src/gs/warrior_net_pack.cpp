@@ -219,3 +219,5 @@ extern "C" int WarriorNetPack_Install(const void *data,unsigned size,const char 
         return (int)forms.size();
     }catch(...){for(auto &p:created){std::error_code e;fs::remove_all(p,e);}return 0;}
 }
+
+#include "warrior_net_recipe_impl.h"

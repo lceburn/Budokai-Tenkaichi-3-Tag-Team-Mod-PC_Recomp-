@@ -39,12 +39,13 @@ extern int Port_TagOption(int);
 extern unsigned long long Port_NetDigest(void);
 extern int gPortResim;
 
-enum { PROTOCOL=11, MAGIC=0x544e4554, PAD=18, RING=8192, MAX_PACKET=4096, QUEUE=262144,
+enum { PROTOCOL=12, MAGIC=0x544e4554, PAD=18, RING=8192, MAX_PACKET=4096, QUEUE=262144,
        TN_HELLO=1, TN_CONFIG, TN_READY, TN_START, TN_LOADED, TN_GO, TN_INPUT, TN_DIGEST, TN_LEAVE, TN_REJECT, TN_EDIT, TN_FINISHED, TN_ROOM, TN_PING, TN_PEERS, TN_ROLE, TN_NOTICE, TN_PRACTICE_END,
        TN_HISTORY,TN_REPLAY_PROGRESS,TN_MEMBER,TN_PRACTICE_EDIT,TN_PRACTICE_LOADOUT,TN_BRACKET,TN_PONG,TN_ROSTER,TN_SCORES,TN_GONE,TN_WAIT,TN_AHEAD,TN_CLOCKS,TN_REPORT,
        TN_CUSTOM_SEAT,TN_CUSTOM_CATALOG,TN_CUSTOM_ACK,
        TN_CUSTOM_GET,TN_CUSTOM_BEGIN,TN_CUSTOM_CHUNK,TN_CUSTOM_END,
        TN_CUSTOM_OFFER,TN_CUSTOM_ACCEPT,TN_CUSTOM_RESULT,TN_CUSTOM_PICK,TN_CUSTOM_SYNC,
+       TN_CUSTOM_RECIPE_BEGIN,TN_CUSTOM_RECIPE_CHUNK,TN_CUSTOM_RECIPE_END,TN_CUSTOM_RECIPE_RESULT,
        PEERS=TN_PLAYERS+TN_SPECTATORS-1, DELAY=2, DELAY_MAX=5, ROLLBACK=8, WINDOW_MAX=12,
        /* Pings go out every second. The host hands a loaded lobby member that is silent for SILENT_MS to the
           CPU; a guest gives the host itself HOST_SILENT_MS. LOAD_MS and RESULT_MS bound the other two waits. */
@@ -64,6 +65,8 @@ typedef struct Peer {
     unsigned customGeneration,customCatalogSent;
     WntReceive customRx;
     WntSend customTx;
+    WntReceive recipeRx;
+    unsigned recipeWait;int recipeSending;Uint64 recipeDeadline;
     unsigned customRequest,customFighter,customBase,customRevision;
     Uint64 customRequestDeadline;
     TlLoadout customSelection;
@@ -977,13 +980,13 @@ static void custom_reset(void) {
     Wnc_Init(&customCatalog);customSerial=customSelfGeneration=1;customAckSent=0;customCatalogReceived=0;
 }
 static void custom_drop(Peer *p) {
-    Wnt_SendCancel(&p->customTx);Wnt_Cancel(&p->customRx);p->customRequest=0;
+    Wnt_SendCancel(&p->customTx);Wnt_Cancel(&p->customRx);Wnt_Cancel(&p->recipeRx);p->recipeWait=0;p->recipeSending=0;p->customRequest=0;
     if(host && p->customGeneration)Wnc_Member(&customCatalog,(int)(p-peers)+1,0,-1,p->customGeneration);
 }
 static int custom_local_ready(void) {
     int i;
     if(customOffer.state || customCleanupPending || customRegistered!=customCatalog.count)return 0;
-    for(i=0;i<PEERS;i++)if(peers[i].customRx.state || peers[i].customRequest)return 0;
+    for(i=0;i<PEERS;i++)if(peers[i].customRx.state || peers[i].recipeRx.state || peers[i].customRequest)return 0;
     return (host || customCatalogReceived) && Wnc_CanReady(&customCatalog);
 }
 static int custom_peer_ready(const Peer *p) {
@@ -1026,6 +1029,7 @@ static void handle(Peer *p,int type,const unsigned char *data,unsigned n) {
         const char *busy="The room is syncing a match. Please reconnect after it starts.";
         send_packet(p,TN_REJECT,busy,(unsigned)strlen(busy)+1);flush(p);close_peer(p);return;
     }
+    if(custom_recipe_packet(p,type,data,n))return;
     if(custom_pick_packet(p,type,data,n))return;
     if(customSync && phase==2 && (type==TN_EDIT || type==TN_ROLE || type==TN_READY))return;
     if(custom_packet(p,type,data,n))return;

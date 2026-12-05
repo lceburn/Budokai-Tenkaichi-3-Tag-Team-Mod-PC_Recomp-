@@ -1,17 +1,20 @@
 /* Private lobby implementation. Included after the config/transport helpers.
    Nothing here is rollback state or part of the permanent warrior library. */
+#include "../../include/warrior_net_recipe.h"
 typedef struct CustomBlob {
     unsigned char *data;
     unsigned size,forms;
+    unsigned char *recipe;unsigned recipeSize;
     char roots[PORT_WARRIOR_PLAYABLE_MAX][WNP_ROOT_SIZE];
 } CustomBlob;
 static CustomBlob customBlobs[PORT_WARRIOR_SESSION_MAX];
-static WntBudget customBudget;
+static WntBudget customBudget,recipeBudget;
 static unsigned customRetainedBytes,customRegistered;
 static char customRoot[WNP_ROOT_SIZE];
 static struct {
     unsigned char *data;
     unsigned size,base,forms,fighter,revision,id;
+    unsigned char *recipe;unsigned recipeSize;
     Uint64 deadline;
     int state,local,cpu;
     TlLoadout selection;
@@ -25,27 +28,28 @@ static int custom_emit(void *context,int kind,const void *data,unsigned size) {
        send_packet's disconnect-on-overflow path or advance the sender. */
     if(p->fd==TN_BAD || p->gone || size>MAX_PACKET-8 ||
        p->tn-p->off+size+8>QUEUE-32768)return 0;
-    send_packet(p,kind==WNT_SEND_BEGIN?TN_CUSTOM_BEGIN:
-                  kind==WNT_SEND_CHUNK?TN_CUSTOM_CHUNK:TN_CUSTOM_END,data,size);
+    send_packet(p,p->recipeSending?(kind==WNT_SEND_BEGIN?TN_CUSTOM_RECIPE_BEGIN:kind==WNT_SEND_CHUNK?TN_CUSTOM_RECIPE_CHUNK:TN_CUSTOM_RECIPE_END):(kind==WNT_SEND_BEGIN?TN_CUSTOM_BEGIN:kind==WNT_SEND_CHUNK?TN_CUSTOM_CHUNK:TN_CUSTOM_END),data,size);
     return p->fd!=TN_BAD && !p->gone;
 }
 static void custom_offer_clear(void) {
     /* The sender borrows these bytes. Cancel it before releasing the offer. */
     if(!host)Wnt_SendCancel(&peers[0].customTx);
+    WarriorNetPack_Free(customOffer.recipe);
+    if(!host){peers[0].recipeSending=0;peers[0].recipeWait=0;}
     WarriorNetPack_Free(customOffer.data);memset(&customOffer,0,sizeof(customOffer));
 }
 static void custom_cleanup(void) {
     unsigned i;
     if(customWorldLive){customCleanupPending=1;return;}
     for(i=0;i<PEERS;i++) {
-        Wnt_SendCancel(&peers[i].customTx);Wnt_Cancel(&peers[i].customRx);
+        Wnt_SendCancel(&peers[i].customTx);Wnt_Cancel(&peers[i].customRx);Wnt_Cancel(&peers[i].recipeRx);peers[i].recipeSending=0;peers[i].recipeWait=0;peers[i].recipeDeadline=0;
         peers[i].customRequest=0;
     }
     custom_offer_clear();
     Port_FileWarriorClose();
     if(PortWarriors_SessionActive())PortWarriors_Session(NULL,0);
     for(i=0;i<PORT_WARRIOR_SESSION_MAX;i++) {
-        WarriorNetPack_Free(customBlobs[i].data);memset(&customBlobs[i],0,sizeof(customBlobs[i]));
+        WarriorNetPack_Free(customBlobs[i].recipe);WarriorNetPack_Free(customBlobs[i].data);memset(&customBlobs[i],0,sizeof(customBlobs[i]));
     }
     if(customRoot[0]) {
         if(!WarriorNetPack_RemoveRoom(customRoot))
@@ -118,6 +122,8 @@ static int custom_admit(int member,unsigned generation,unsigned fighter,unsigned
     fprintf(stderr,"custom assets: admitted owner=%u first=%d forms=%u\n",customCatalog.entries[index].owner,first,forms);
     return 1;
 }
+static void custom_recipe_keep(const unsigned char *,unsigned char *,unsigned);
+static int custom_recipe_send(Peer *,const unsigned char *,unsigned,unsigned,unsigned,unsigned);
 static int custom_share(int local,unsigned fighter,const TlLoadout *selection,int cpuLevel) {
     unsigned char *bytes=NULL;unsigned size=0,base=0,forms;int owner=host?0:role;
     TlLoadout chosen={0};unsigned k;
@@ -131,13 +137,18 @@ static int custom_share(int local,unsigned fighter,const TlLoadout *selection,in
     forms=(unsigned)WarriorNetPack_Check(bytes,size);
     if(!forms){WarriorNetPack_Free(bytes);return 0;}
     if(!customSync)memset(ready,0,sizeof(ready));
+    {unsigned char *recipe=NULL;unsigned recipeSize=0;
+    if(!getenv("BT3_TAG_RECIPE_DISABLE"))WarriorNetRecipe_ExportLocal(local,bytes,size,&recipe,&recipeSize);
     if(host) {
+        unsigned char hash[WNT_HASH];Wnt_Digest(bytes,size,hash);
         int ok=custom_admit(0,customSelfGeneration,fighter,base,(unsigned)config.revision,bytes,size,forms,&chosen,cpuLevel);
-        if(ok)customLocalRoom[local]=config.chara[fighter];
+        if(ok){customLocalRoom[local]=config.chara[fighter];custom_recipe_keep(hash,recipe,recipeSize);recipe=NULL;}
+        WarriorNetPack_Free(recipe);
         if(!ok){WarriorNetPack_Free(bytes);say("That character family cannot be added to this room.");}
         return ok;
     }
-    if(!peers[0].hello || !customCatalogReceived){WarriorNetPack_Free(bytes);return 0;}
+    if(!peers[0].hello || !customCatalogReceived){WarriorNetPack_Free(recipe);WarriorNetPack_Free(bytes);return 0;}
+    customOffer.recipe=recipe;customOffer.recipeSize=recipeSize;
     customOffer.data=bytes;customOffer.size=size;customOffer.base=base;customOffer.forms=forms;
     customOffer.fighter=fighter;customOffer.revision=(unsigned)config.revision;
     customOffer.local=local;customOffer.selection=chosen;
@@ -150,7 +161,7 @@ static int custom_share(int local,unsigned fighter,const TlLoadout *selection,in
      put32(wire+60,(unsigned)chosen.costume);for(k=0;k<8;k++)put32(wire+64+k*4,(unsigned)chosen.items[k]);
      put32(wire+96,(unsigned)cpuLevel);
      send_packet(&peers[0],TN_CUSTOM_OFFER,wire,sizeof(wire));}
-    say("Sharing custom character and linked forms...");return 1;
+    say("Sharing custom character and linked forms...");return 1;}
 }
 static int custom_packet(Peer *p,int type,const unsigned char *data,unsigned n) {
     unsigned id=n>=4?get32(data):0,gen=n>=8?get32(data+4):0;
@@ -181,6 +192,8 @@ static int custom_packet(Peer *p,int type,const unsigned char *data,unsigned n) 
     if(type==TN_CUSTOM_ACCEPT && !host && n==12 && customOffer.state==1 &&
        id==customOffer.id && gen==customSelfGeneration) {
         if(!get32(data+8)){custom_offer_clear();say("The host could not add that character family. Try again from the lobby.");return 1;}
+        if(custom_recipe_send(p,customOffer.recipe,customOffer.recipeSize,id,gen,customOffer.forms)){customOffer.state=2;return 1;}
+        p->recipeSending=0;
         if(!Wnt_SendBegin(&p->customTx,customOffer.data,customOffer.size,id,gen,customOffer.forms,now)) {
             failed("Could not start the custom character transfer.");return 1;
         }
@@ -188,8 +201,7 @@ static int custom_packet(Peer *p,int type,const unsigned char *data,unsigned n) 
     }
     if(type==TN_CUSTOM_GET && host && n==8 && gen==p->customGeneration && id && id<=customCatalog.count) {
         CustomBlob *b=&customBlobs[id-1];
-        if(!p->customTx.state && b->data)
-            Wnt_SendBegin(&p->customTx,b->data,b->size,id,gen,b->forms,now);
+        if(!p->customTx.state && !p->recipeWait && b->data && !custom_recipe_send(p,b->recipe,b->recipeSize,id,gen,b->forms)){p->recipeSending=0;Wnt_SendBegin(&p->customTx,b->data,b->size,id,gen,b->forms,now);}
         return 1;
     }
     if(type==TN_CUSTOM_BEGIN && n==48) {
@@ -253,19 +265,24 @@ static void custom_assets_tick(void) {
     unsigned i;Uint64 now=SDL_GetTicks();
     for(i=0;i<PEERS;i++)if(peers[i].hello && peers[i].fd!=TN_BAD) {
         Peer *p=&peers[i];unsigned step;
+        if(p->recipeWait && now>=p->recipeDeadline){failed("Character recipe verification timed out.");return;}
+        if(Wnt_Expire(&p->recipeRx,now)){failed("The character recipe transfer timed out.");return;}
         if(Wnt_Expire(&p->customRx,now)){failed("Custom character transfer timed out.");return;}
-        if(p->customRequest && !p->customRx.state && now>=p->customRequestDeadline) {
+        if(p->customRequest && !p->customRx.state && !p->recipeRx.state && now>=p->customRequestDeadline) {
             failed("The host did not start the custom character download.");return;
         }
         for(step=0;step<4 && p->customTx.state;step++) {
             int result=Wnt_SendStep(&p->customTx,custom_emit,p,now);
             if(result<0){failed("Custom character sharing stalled.");return;}
             if(!result)break;
+            if(p->recipeWait)p->recipeDeadline=now+WNT_TIMEOUT_MS;
             if(!host && customOffer.state==2)customOffer.deadline=now+WNT_TIMEOUT_MS;
         }
     }
     if(!host && customOffer.state && now>=customOffer.deadline){failed("The host did not finish the custom character request.");return;}
-    if(!host && (customSync || config.practice || phase>=3) && customCatalogReceived && !customWorldLive && !peers[0].customRequest && !peers[0].customRx.state) {
+    /* A new connection must verify the existing catalog before send_config can
+       publish the room. Waiting for config/customSync here deadlocks rejoining. */
+    if(!host && customCatalogReceived && !customWorldLive && !peers[0].customRequest && !peers[0].customRx.state) {
         for(i=0;i<customCatalog.count;i++)if(!customBlobs[i].data) {
             unsigned char request[8];peers[0].customRequest=i+1;
             peers[0].customRequestDeadline=now+WNT_TIMEOUT_MS;
@@ -281,3 +298,5 @@ static void custom_assets_tick(void) {
         }
     }
 }
+
+#include "tag_net_recipe.h"

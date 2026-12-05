@@ -23,6 +23,7 @@ int Wnt_Begin(WntReceive *r,WntBudget *budget,unsigned id,unsigned generation,
               unsigned size,unsigned forms,const unsigned char hash[WNT_HASH],uint64_t now);
 int Wnt_Chunk(WntReceive *r,unsigned id,unsigned generation,unsigned offset,
               const void *data,unsigned size,uint64_t now);
+int Wnt_FinishRecipe(WntReceive *r,unsigned id,unsigned generation,uint64_t now);
 int Wnt_Finish(WntReceive *r,unsigned id,unsigned generation,uint64_t now);
 int Wnt_Expire(WntReceive *r,uint64_t now);
 /* Transfer ownership of verified bytes to a retained room package. */
@@ -42,6 +43,7 @@ typedef struct WntSend {
 typedef int (*WntEmit)(void *context,int kind,const void *data,unsigned size);
 int Wnt_SendBegin(WntSend *s,const void *data,unsigned size,unsigned id,
                   unsigned generation,unsigned forms,uint64_t now);
+int Wnt_SendBeginRecipe(WntSend *s,const void *data,unsigned size,unsigned id,unsigned generation,unsigned forms,uint64_t now);
 /* One bounded frame per step: 1 queued, 0 blocked/idle, -1 expired/invalid.
    Completion means queued to the reliable transport, not remote verification. */
 int Wnt_SendStep(WntSend *s,WntEmit emit,void *context,uint64_t now);

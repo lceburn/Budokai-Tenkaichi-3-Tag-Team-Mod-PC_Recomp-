@@ -359,17 +359,18 @@ static void zw_draw(void) {
             Ps_Text(22,y+3,(char *)zwFields[id].label,id==ZW_ANIM_CHARGE?.62f:.76f,112,i==row?1:2);
             Ps_Text(137,y+3,value[0]?value:"Default",.76f,157,2);
         }
-        zw_name(warrior,heading,sizeof(heading));Ps_Heading(322,103,heading,1.1f,175,0x80);
-        Ps_Text(324,135,previewState==0?"Saved design":previewState==1 || previewState==3?"Draft preview":previewState==-2?"Preview unavailable":"Updating preview...",.67f,170,2);
-        Ps_Text(324,153,"R stick: turn | L2 / R2: zoom",.52f,170,2);
+        zw_name(warrior,heading,sizeof(heading));Ps_Heading(354,103,heading,1.1f,148,0x80);
+        Ps_Text(418,135,previewState==0?"Saved design":previewState==1 || previewState==3?"Draft preview":previewState==-2?"Preview unavailable":"Updating preview...",.58f,84,2);
+        Ps_Text(418,153,"R stick: turn",.52f,84,2);
+        Ps_Text(418,165,"L2 / R2: zoom",.52f,84,2);
         Ps_Prompt(0,"Change");Ps_Prompt(7,"Save all");Ps_Prompt(2,"Library");
         Ps_Copy(line,"L1 / R1: tabs. SELECT: playtest the saved character.",sizeof(line));
         if(zw_help(zw_field(row)))Ps_Copy(line,zw_help(zw_field(row)),sizeof(line));
     }else if(page==ZW_CHOOSE || page==ZW_FORMS) {
-        if(page==ZW_CHOOSE)Ps_Text(324,120,previewState==0 || previewState==1 || previewState==3?"Current design":previewState==-2?"Preview unavailable":"Updating selected design...",.67f,170,2);
+        if(page==ZW_CHOOSE)Ps_Text(418,120,previewState==0 || previewState==1 || previewState==3?"Current design":previewState==-2?"Preview unavailable":"Updating preview...",.58f,84,2);
         if(page==ZW_CHOOSE) {
-            Ps_Text(324,96,"Left/Right: page",.55f,170,2);
-            if(zwFields[field].kind==ZW_ATTACK){char slot[48];sprintf(slot,"L1/R1: slot %d",parameter);Ps_Text(324,108,slot,.5f,170,2);}
+            Ps_Text(418,96,"Left/Right: page",.5f,84,2);
+            if(zwFields[field].kind==ZW_ATTACK){char slot[48];sprintf(slot,"L1/R1: slot %d",parameter);Ps_Text(418,108,slot,.5f,84,2);}
         }
         Ps_Heading(16,65,(char *)zwFields[field].label,1.2f,300,0x80);
         count=page==ZW_FORMS?PortZwNative_Count()+1:choiceCount;first=choice/7*7;
@@ -423,7 +424,7 @@ static void zw_draw(void) {
     }else if(page==ZW_SCALE) {
         Ps_Heading(16,68,(char *)zwFields[field].label,1.2f,300,0x80);
         sprintf(line,"%d%%",parameter);zw_bar(150,line,1);
-        Ps_Text(324,120,previewState==0 || previewState==1 || previewState==3?"Current design":previewState==-2?"Preview unavailable":"Updating preview...",.67f,170,2);
+        Ps_Text(418,120,previewState==0 || previewState==1 || previewState==3?"Current design":previewState==-2?"Preview unavailable":"Updating preview...",.58f,84,2);
         Ps_Prompt(0,"Apply");Ps_Prompt(3,"Adjust");Ps_Prompt(2,"Cancel");
         Ps_Copy(line,"50-180%, in 5% steps. Square restores 100%.",sizeof(line));
     }else if(page==ZW_SURFACES) {
