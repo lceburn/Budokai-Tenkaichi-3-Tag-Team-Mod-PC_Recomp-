@@ -4,6 +4,10 @@
 #include "battle/tag_combat_options.h"
 int main(void) {
     int action,motion;
+    /* Native SmashChargeHandler entry order is not sorted by animation ID. */
+    static const int standing[][2]={{0x47,0x50},{0x48,0x53},{0x49,0x56},
+                                  {0x4A,0x59},{0x4B,0x4A},{0x4C,0x4D}};
+    int i;
     assert(tagOptionInfo[TAG_OPT_CHARGE_GUARD_CANCEL].initial==0);
     assert(tagOptionInfo[TAG_OPT_TRANSFORM_BURST].initial==0);
     assert(tagOptionInfo[TAG_OPT_CHARGE_GUARD_CANCEL].group==1);
@@ -12,6 +16,11 @@ int main(void) {
     assert(!TagOption_IsPresentation(TAG_OPT_TRANSFORM_BURST));
     assert(TAG_OPT_CHARGE_GUARD_CANCEL==TAG_OPT_KEEP_NONULT_CAMERA+1);
     assert(TAG_OPT_TRANSFORM_BURST==TAG_OPT_CHARGE_GUARD_CANCEL+1);
+    for(i=0;i<6;i++) {
+        assert(TagCombat_CanGuardCancel(standing[i][0],standing[i][1]));
+        assert(TagCombat_CanGuardCancel(standing[i][0],standing[i][1]+1));
+        assert(!TagCombat_CanGuardCancel(standing[i][0],standing[i][1]+2));
+    }
     /* The entire technique range and already-released pursuit attacks must
        remain outside the cancel window, irrespective of donor animations. */
     for(action=0x105;action<=0x132;action++)for(motion=0;motion<0x200;motion++)

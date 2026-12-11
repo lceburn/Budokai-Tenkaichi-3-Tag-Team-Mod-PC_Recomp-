@@ -5,6 +5,7 @@ target's first form returns to base. Use a disposable copy of the saved library.
 Socket equivalents are tag_online_runtime.py --case 14 (guard) / 15 (burst).
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -49,10 +50,14 @@ def main():
     if args.kind == "guard":
         passed = passed and all(f"PASS check={n}" in text for n in range(2900, 3000))
         passed = passed and all(f"PASS check={n}" in text for n in range(3070, 3075))
+        passed = passed and all(f"PASS check={n}" in text for n in range(3200, 3206))
+        passed = passed and all(f"PASS check={n}" in text for n in range(3210, 3216))
+        passed = passed and all(f"PASS check={n}" in text for n in range(3250, 3256))
     else:
         passed = passed and all(f"PASS check={n}" in text for n in (3102, 3105, 3106, 3108))
     (out / "result.json").write_text(json.dumps(dict(kind=args.kind, passed=passed,
-                                                   exit=result.returncode), indent=2) + "\n")
+                                                   exit=result.returncode,
+                                                   executable_sha256=hashlib.sha256(args.exe.read_bytes()).hexdigest()), indent=2) + "\n")
     print(("PASS " if passed else "FAIL ") + args.kind, flush=True)
     raise SystemExit(0 if passed else 1)
 

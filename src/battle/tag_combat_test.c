@@ -26,9 +26,10 @@ extern void Port_TagSpecialTrace(s32,s32,s32,s32,s32),Port_TagTestPositions(u32,
 extern s32 BtlAtk_GetId(BtlMgrChr *),BtlAtk_GetFlags(BtlMgrChr *);
 extern void BtlCharApi_GetNodePos(s32,s32,Vec4 *);
 extern f32 BtlCharApi_GetHeight(s32);
+extern s32 BtlDecide_Attack(BtlActChr *,s32);
 
 static const s32 charges[][2]={
-    {0x47,0x4A},{0x48,0x4D},{0x49,0x50},{0x4A,0x53},{0x4B,0x56},{0x4C,0x59},
+    {0x47,0x50},{0x48,0x53},{0x49,0x56},{0x4A,0x59},{0x4B,0x4A},{0x4C,0x4D},
     {0x53,0x65},{0x54,0x68},{0x55,0x5F},{0x56,0x62},{0x57,0x5C},{0x58,0x6B},
     {0x5E,0x41},{0x5F,0x44},{0x60,0x47},{0x61,0x90},{0x62,0x90},
     {0x64,0x56},{0x65,0x59},{0x66,0x199},
@@ -49,17 +50,40 @@ static void guard_test(s32 tick) {
        through the real dispatcher; do not request guard in the fixture. */
     if(step==0 || step==5 || step==10 || step==15) {
         Port_TagOptionSet(TAG_OPT_CHARGE_GUARD_CANCEL,step!=0);
+        in->input.cmdPressed=0;
+        in->input.cmdHeld=BTLC_RUSH_H;in->input.held=BTLB_RUSH|BTLB_BLAST;
         /* Keep this isolated dispatcher test airborne; the usual per-frame
            ground probe does not run between the directed dispatch calls. */
         BtlChar_SetHeldFlag(a,0xE);
         BtlAct_ClearQueue(act);BtlAct_Request(act,0xB);BtlAct_Update(act);
         in->input.cmdHeld=BTLC_RUSH_H;in->input.held=BTLB_RUSH|BTLB_BLAST;
         BtlChar_SetHeldFlag(a,0xE);
-        BtlAct_Request(act,action);BtlAct_Update(act);
+        if(action>=0x47 && action<=0x4C) {
+            static const u32 directions[]={BTLC_DIR_UP,BTLC_DIR_DOWN,BTLC_DIR_LEFT,BTLC_DIR_RIGHT,0,0};
+            if(step==10) {
+                BtlAct_Request(act,0x44);BtlAct_Update(act);
+                Port_TagTestCheck(act->act.current==0x44,3210+n);
+            }
+            /* Real six-frame Square-hold command, admitted by the native
+               attack selector from both idle and a running rush combo. */
+            act->unkD60=action==0x4C?5:0;
+            in->input.cmdPressed=BTLC_RUSH_HOLD6;
+            in->input.cmdHeld=BTLC_RUSH_H|directions[action-0x47];
+            in->input.held=BTLB_RUSH;
+            Port_TagTestCheck(BtlDecide_Attack(act,2)>0 && BtlAct_GetQueued(act)==action,3250+n);
+            BtlChar_SetHeldFlag(a,0xE);
+            BtlAct_Request(act,BtlAct_GetQueued(act));BtlAct_Update(act);
+        } else {BtlAct_Request(act,action);BtlAct_Update(act);}
         Port_TagClashTrace(tick,action,step,-1,act->act.current);
         Port_TagTestCheck(act->act.current==action,3150+n);
-        BtlAnim_Play(a,motion+(step==10?1:step==15?2:0),0);
+        if(action>=0x47 && action<=0x4C) {
+            /* Do not mask entry-routing mistakes by replacing the native
+               wind-up with the test's own expected animation. */
+            Port_TagTestCheck(BtlAnim_GetId(a)==motion,3200+n);
+            if(step==10 || step==15)BtlAnim_Play(a,motion+(step==10?1:2),0);
+        } else BtlAnim_Play(a,motion+(step==10?1:step==15?2:0),0);
         act->act.request=-1;
+        in->input.cmdPressed=0;
         in->input.cmdHeld=BTLC_GUARD_H|BTLC_RUSH_H;
         in->input.held=BTLB_GUARD|BTLB_RUSH|BTLB_BLAST;
         BtlChar_SetHeldFlag(a,0xE);

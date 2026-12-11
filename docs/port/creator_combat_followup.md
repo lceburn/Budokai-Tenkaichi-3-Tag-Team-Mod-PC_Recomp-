@@ -132,6 +132,22 @@ development fixtures and the shortened online run are not counted as passes.
 
 ## ReShade compatibility investigation
 
+### Standing/combo smash-cancel follow-up
+
+Player testing found that Beta 50 missed standing and in-combo charged smashes.
+The six native standing actions select animations in a rotated order; the cancel
+predicate incorrectly assumed ascending triples. The old fixture forced the same
+incorrect expected animation and therefore masked the defect. The mapping is now
+explicit. The revised fixture admits actual Square-hold commands through the
+native attack selector from idle and a running rush combo, checks the native
+entry animation before testing cancellation, and retains release exclusion.
+
+All six variants and the existing full dash/ki matrix pass offline and on both
+peers with delayed inputs/rollback, with the option enabled and disabled. The
+rendered transformation-burst/power-down regression also passes. Evidence is in
+ignored `port/build/standing-cancel-release/`, including `fix-validation.json`.
+The follow-up is prepared for the next signed launcher update.
+
 This is a local ReShade/add-on compatibility request, not native DLSS integration.
 The online identity hashes compiled sources/build rules and gameplay data, not
 installed graphics DLLs. The renderer uses SDL GPU (normally D3D12 on Windows).

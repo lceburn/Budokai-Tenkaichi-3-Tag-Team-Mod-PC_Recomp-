@@ -5,8 +5,14 @@
    fully charged strikes are deliberately absent. Native action/motion IDs. */
 static inline int TagCombat_CanGuardCancel(int action,int motion) {
     int first=-1;
-    if(action>=0x47 && action<=0x4C) first=0x4A+(action-0x47)*3;
-    else switch(action) {
+    switch(action) {
+    /* Standing/combo smashes use a rotated entry order, not 4A + 3*n. */
+    case 0x47:first=0x50;break;
+    case 0x48:first=0x53;break;
+    case 0x49:first=0x56;break;
+    case 0x4A:first=0x59;break;
+    case 0x4B:first=0x4A;break;
+    case 0x4C:first=0x4D;break;
     case 0x53:first=0x65;break;
     case 0x54:first=0x68;break;
     case 0x55:first=0x5F;break;

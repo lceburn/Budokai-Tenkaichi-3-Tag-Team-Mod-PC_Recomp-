@@ -1196,8 +1196,8 @@ void BtlAct_Update(BtlActChr *chr) {
         extern f32 BtlOpp_GetYawFromFacing(BtlActChr *);
         if(BtlInput_TestAction(chr,0x22,1)) {
             BtlAct_ClearQueue(chr);
-            /* BtlDecide_Main intentionally rejects fighters already charging.
-               Select only its guard branch here, never its other free inputs. */
+            /* Admit only the native guard branch from a charging action,
+               never the other inputs available to a free fighter. */
             if(BtlChar_TestFlag(chr,5) && __builtin_fabsf(BtlOpp_GetYawFromFacing(chr))>1.7f) {
                 BtlAct_SetQueue(chr,0,0x3A);
                 BtlAct_SetQueue(chr,1,0x38);
