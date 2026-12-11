@@ -1,4 +1,5 @@
 #include "battle/tag_clash.h"
+#include "battle/tag_combat_options.h"
 /* Native Tag Team experiment. This owns real engine fighter slots; no emulator
  * memory access, context swapping, prepared savestates or injected MIPS code. */
 #ifdef PORT
@@ -114,7 +115,8 @@ static void cinematic_pause(void) {
        Keep simultaneous starters running so reciprocal moves cannot deadlock. */
     for(i=0;i<count;i++) {
         BtlMgrChr *chr=BtlChar_Get(i);
-        if(BtlChar_TestFlag(chr,0x125)||BtlChar_TestFlag(chr,0x126)) {
+        if((BtlChar_TestFlag(chr,0x125)||BtlChar_TestFlag(chr,0x126)) &&
+           !TagCombat_TransformBurstReady(chr)) {
             s32 target=TagTeam_Target(i);
             starters|=1u<<i;
             if(mode==2)startupPause|=(1u<<count)-1;
@@ -152,8 +154,12 @@ static void cinematic_pause(void) {
     }
     /* Sharing a transformation takes away everyone else's view. Keep them
        safe even when ordinary special startups are set to keep moving. */
-    if(BtlCharApi_IsChanging(BattleSide_GetObjId(owner)))
-        cinematicPaused|=((1u<<count)-1)&~participants;
+    if(BtlCharApi_IsChanging(BattleSide_GetObjId(owner))) {
+        /* Only this completed power-up's closing freeze is released. Other
+           simultaneous starters above still contribute their own pause. */
+        if(!TagCombat_TransformBurstReady(BtlChar_Get(owner)))
+            cinematicPaused|=((1u<<count)-1)&~participants;
+    }
     else if(mode)
         cinematicPaused|=(mode==2?((1u<<count)-1):targetsToPause)&~participants;
 }

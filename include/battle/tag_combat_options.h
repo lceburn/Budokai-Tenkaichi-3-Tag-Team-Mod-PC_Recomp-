@@ -42,5 +42,6 @@ static inline int TagCombat_IsPowerUp(int action,int motion,int index) {
            (action==0xEC || action==0xEE || action==0xEF || action==0xF0);
 }
 int TagCombat_TransformBurstActive(void *fighter);
+int TagCombat_TransformBurstReady(void *fighter);
 void TagCombat_Reset(int player);
 #endif

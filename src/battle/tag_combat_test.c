@@ -16,6 +16,7 @@ extern BtlMgrMember *BtlMember_GetActive(BtlMgrChr *);
 extern void Port_TagTestCheck(s32,s32);
 extern s32 BtlAnim_GetId(BtlMgrChr *),BtlChar_TestFlag(BtlMgrChr *,s32);
 extern s32 BtlCharApi_IsChargingKiBlast(s32),BtlCharApi_IsChanging(s32);
+extern s32 BtlChars_IsTimeStopped(void);
 extern void BtlAnim_Play(BtlMgrChr *,s32,f32);
 extern void BtlChar_Place(BtlMgrChr *,Vec4 *,Vec4 *,s32);
 extern s32 BtlStage_FindZoneNear(s32,Vec4 *);
@@ -100,6 +101,7 @@ static void guard_test(s32 tick) {
 
 static void transform_test(s32 tick) {
     static s32 original,target,phase,settled,seen,enemyReact,allyReact,farReact,near,ally,far,enabled;
+    static s32 burstEdges,wasBurst,earlyReaction;
     BtlMgrChr *a=BtlChar_Get(0);
     BtlActChr *act=(BtlActChr *)a;
     BtlMgrGauge *g=BtlMember_GetActiveGauge(a);
@@ -107,10 +109,9 @@ static void transform_test(s32 tick) {
     if(tick==30) {
         original=current;target=PortGame_WarriorFormTarget(current,0);
         Port_TagTestCheck(PortGame_IsCustomCharacter(original) && target!=0xFF,3100);
-        Port_TagOptionSet(TAG_OPT_KEEP_NONULT_CAMERA,1);
         Port_TagOptionSet(TAG_OPT_MELEE_CONTACT,0); /* Bubble is not a melee option. */
-        Port_TagOptionSet(TAG_OPT_TRANSFORM_BURST,1);
         enabled=Port_TagOption(TAG_OPT_TRANSFORM_BURST);
+        burstEdges=wasBurst=earlyReaction=0;
         near=ally=far=-1;
         for(i=1;i<TagTeam_Count();i++) {
             if(TagTeam_IsEnemy(0,i)) {if(near<0)near=i;else far=i;}
@@ -136,6 +137,12 @@ static void transform_test(s32 tick) {
     if(phase==1) {
         if(TagCombat_TransformBurstActive(a)) {
             Vec4 pa,pb;
+            if(!wasBurst) {
+                burstEdges++;
+                Port_TagTestCheck(current==target && a->action!=0xB,3111);
+                Port_TagTestCheck(!BtlChars_IsTimeStopped(),3112);
+                Port_TagTestCheck(!TagTeam_CinematicPaused(near),3113);
+            }
             seen++;
             Port_TagSpecialTrace(tick,BtlChar_TestFlag(a,0x4A),TagTeam_CinematicPaused(near),TagTeam_CanContact(0,near),BtlAtk_GetId(a));
             Port_TagClashTrace(tick,near,BtlChar_TestFlag(BtlChar_Get(near),0x42),BtlAtk_GetFlags(a),BtlChar_Get(near)->action);
@@ -144,7 +151,10 @@ static void transform_test(s32 tick) {
             Port_TagTestPositions((u32)&pa,(u32)&pb);
             Port_TagClashTrace(tick,(s32)(BtlCharApi_GetHeight(a->objId)*1000),0,0,0);
         }
+        wasBurst=TagCombat_TransformBurstActive(a);
         if(BtlChar_Get(near)->action>=0xC0 && BtlChar_Get(near)->action<=0xDE)enemyReact++;
+        if(a->action!=0xB && BtlChar_Get(near)->action>=0xC0 &&
+           BtlChar_Get(near)->action<=0xDE)earlyReaction++;
         if(BtlChar_Get(ally)->action>=0xC0 && BtlChar_Get(ally)->action<=0xDE)allyReact++;
         if(BtlChar_Get(far)->action>=0xC0 && BtlChar_Get(far)->action<=0xDE)farReact++;
     }
@@ -157,6 +167,8 @@ static void transform_test(s32 tick) {
         Port_TagTestCheck(BtlMember_GetActiveGauge(BtlChar_Get(far))->health==100000,3104);
         if(phase==2){Port_TagTestCheck(1,99);phase=0;return;}
         Port_TagTestCheck((seen>0)==enabled,3105);
+        Port_TagTestCheck(burstEdges==enabled,3114);
+        Port_TagTestCheck((earlyReaction>0)==enabled,3115);
         /* A nearby non-target enemy must receive the native burst reaction. */
         Port_TagClashTrace(tick,enemyReact,allyReact,farReact,0);
         Port_TagTestCheck((enemyReact>0)==enabled && !allyReact && !farReact,3106);

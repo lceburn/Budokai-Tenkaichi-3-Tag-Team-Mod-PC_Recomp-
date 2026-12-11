@@ -1164,17 +1164,27 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
  *             pop the queue, enter the new one; otherwise three motion-layer steps;
  *   stage 5:  run phase of the (possibly new) action, then gauges and timers.
  */
-/* Native game state, included in rollback snapshots. A completed power-up
-   emits after its cinematic freeze, rather than trying to hit frozen players.
-   The short window ends immediately when the fighter starts another action. */
+/* Native game state, included in rollback snapshots. Queue the burst when the
+   new form's closing animation starts; emit only after the reload handshake
+   has finished. Phase prevents an idle transition from emitting it twice. */
 static u8 transformBurstTicks[TAG_TEAM_CAPACITY];
+static u8 transformBurstPhase[TAG_TEAM_CAPACITY];
 void TagCombat_Reset(int player) {
-    if((u32)player<TAG_TEAM_CAPACITY)transformBurstTicks[player]=0;
+    if((u32)player<TAG_TEAM_CAPACITY) {
+        transformBurstTicks[player]=0;
+        transformBurstPhase[player]=0;
+    }
+}
+int TagCombat_TransformBurstReady(void *fighter) {
+    BtlActChr *chr=(BtlActChr *)fighter;
+    return Port_TagOption(TAG_OPT_TRANSFORM_BURST) && !BtlChars_IsTimeStopped() &&
+        TagCombat_IsPowerUp(chr->act.current,BtlAnim_GetId(chr),chr->form.unk0);
 }
 int TagCombat_TransformBurstActive(void *fighter) {
     BtlActChr *chr=(BtlActChr *)fighter;
     return (u32)chr->player<TAG_TEAM_CAPACITY && transformBurstTicks[chr->player]>0 &&
-        chr->act.current==0xB && Port_TagOption(TAG_OPT_TRANSFORM_BURST);
+        (chr->act.current==0xB || TagCombat_TransformBurstReady(chr)) &&
+        !BtlChars_IsTimeStopped() && Port_TagOption(TAG_OPT_TRANSFORM_BURST);
 }
 
 void BtlAct_Update(BtlActChr *chr) {
@@ -1183,8 +1193,9 @@ void BtlAct_Update(BtlActChr *chr) {
     s32 chargeCancelled=0;
 
     if((u32)chr->player<TAG_TEAM_CAPACITY) {
-        if(act->current!=0xB || !Port_TagOption(TAG_OPT_TRANSFORM_BURST)) TagCombat_Reset(chr->player);
-        else if(transformBurstTicks[chr->player])transformBurstTicks[chr->player]--;
+        if((act->current!=0xB && !TagCombat_IsPowerUp(act->current,BtlAnim_GetId(chr),chr->form.unk0)) ||
+           !Port_TagOption(TAG_OPT_TRANSFORM_BURST)) TagCombat_Reset(chr->player);
+        else if(transformBurstTicks[chr->player] && !BtlChars_IsTimeStopped())transformBurstTicks[chr->player]--;
     }
 
     BtlChar_SetStage(chr, 4);
@@ -1236,9 +1247,6 @@ void BtlAct_Update(BtlActChr *chr) {
     }
 #endif
     if (act->request != -1) {
-        s32 burst=act->request==0xB && Port_TagOption(TAG_OPT_TRANSFORM_BURST) &&
-            TagCombat_IsPowerUp(act->current,BtlAnim_GetId(chr),chr->form.unk0) &&
-            BtlAnim_GetProgress(chr)>=0.25f;
         if (tbl[act->current] != NULL) {
             tbl[act->current](chr, BTLACT_PHASE_LEAVE);
         }
@@ -1264,10 +1272,6 @@ void BtlAct_Update(BtlActChr *chr) {
         if (tbl[act->current] != NULL) {
             tbl[act->current](chr, BTLACT_PHASE_ENTER);
         }
-        if(burst && (u32)chr->player<TAG_TEAM_CAPACITY) {
-            transformBurstTicks[chr->player]=18;
-            BtlChar_SetFxBit(chr,8);
-        }
     } else {
         BtlAnim_FlushRequest(chr);
         BtlAnim_FlushRequestKeep(chr);
@@ -1278,6 +1282,21 @@ void BtlAct_Update(BtlActChr *chr) {
     chr->holdAction = 0;
     if (gBtlActHandlers[act->current] != NULL) {
         gBtlActHandlers[act->current](chr, BTLACT_PHASE_RUN);
+    }
+    if((u32)chr->player<TAG_TEAM_CAPACITY) {
+        s32 up=TagCombat_IsPowerUp(act->current,BtlAnim_GetId(chr),chr->form.unk0);
+        if(!Port_TagOption(TAG_OPT_TRANSFORM_BURST) || (act->current!=0xB && !up))
+            TagCombat_Reset(chr->player);
+        else {
+            if(up && !transformBurstPhase[chr->player])transformBurstPhase[chr->player]=1;
+            /* Some native partner/giant changes keep their reload request
+               through the closing animation: retain a safe pending burst. */
+            if(transformBurstPhase[chr->player]==1 && !BtlChars_IsTimeStopped()) {
+                transformBurstPhase[chr->player]=2;
+                transformBurstTicks[chr->player]=18;
+                BtlChar_SetFxBit(chr,8);
+            }
+        }
     }
     if(TagCombat_TransformBurstActive(chr)) BtlChar_SetFlag(chr,0x4A);
     BtlAct_UpdateGauges(chr);

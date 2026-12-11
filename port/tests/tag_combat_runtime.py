@@ -22,13 +22,17 @@ def main():
     parser.add_argument("--character", type=int, default=250)
     parser.add_argument("--output", type=Path, required=True)
     parser.add_argument("--gpu", action="store_true")
+    parser.add_argument("--burst-off", action="store_true")
+    parser.add_argument("--shared-transform", action="store_true")
     parser.add_argument("--shot-vblank", type=int, default=1540)
     args = parser.parse_args()
     out = args.output.resolve()
     out.mkdir(parents=True, exist_ok=True)
     settings = out / "settings.txt"
-    settings.write_text("tag_extra_intros=0\ntag_transform_burst=1\n"
-                        "tag_keep_nonult_camera=1\ntag_melee_contact=0\n")
+    settings.write_text("tag_extra_intros=0\ntag_transform_burst="+
+                        str(int(not args.burst_off))+"\n"+
+                        "tag_keep_nonult_camera="+str(int(not args.shared_transform))+
+                        "\ntag_shared_transform=1\ntag_melee_contact=0\n")
     env = {k: v for k, v in os.environ.items() if not k.startswith("BT3_")}
     env.update(BT3_DATA=str(args.data.resolve()), BT3_SETTINGS=str(settings),
                BT3_SAVES=str(out / "saves"), BT3_GS="gpu" if args.gpu else "none",
@@ -55,6 +59,9 @@ def main():
         passed = passed and all(f"PASS check={n}" in text for n in range(3250, 3256))
     else:
         passed = passed and all(f"PASS check={n}" in text for n in (3102, 3105, 3106, 3108))
+        passed = passed and all(f"PASS check={n}" in text for n in (3114, 3115))
+        if not args.burst_off:
+            passed = passed and all(f"PASS check={n}" in text for n in (3111, 3112, 3113))
     (out / "result.json").write_text(json.dumps(dict(kind=args.kind, passed=passed,
                                                    exit=result.returncode,
                                                    executable_sha256=hashlib.sha256(args.exe.read_bytes()).hexdigest()), indent=2) + "\n")

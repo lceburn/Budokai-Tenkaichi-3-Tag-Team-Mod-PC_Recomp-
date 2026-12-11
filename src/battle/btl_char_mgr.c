@@ -1,5 +1,6 @@
 #include "battle/effect_diag.h"
 #include "battle/tag_clash.h"
+#include "battle/tag_combat_options.h"
 #include "common.h"
 #include "battle/battle.h"
 #include "battle/battle_setup.h"
@@ -601,7 +602,11 @@ void BtlChars_UpdateFreeze(void) {
     memset(bytes, 0, sizeof(level));
     for (i = 0; i < BtlChar_GetCount(); i++) {
         chr = BtlChar_Get(i);
-        if (BtlChar_TestFlag(chr, 0x125)) {
+        if (TagCombat_TransformBurstReady(chr)) {
+            /* Loaded upward form: permit the burst reaction during closing,
+               without removing model-load stops or other moves' hit-stop. */
+            level[i] = 0;
+        } else if (BtlChar_TestFlag(chr, 0x125)) {
             level[i] = 2;
         } else if (BtlChar_TestFlag(chr, 0x126)) {
             level[i] = 1;

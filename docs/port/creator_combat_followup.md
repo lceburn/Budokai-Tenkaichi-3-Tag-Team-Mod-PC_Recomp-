@@ -130,6 +130,38 @@ Final evidence is under ignored `port/build/creator-followup/`: the
 `burst-off-online-result.txt` and `combat-beam-result.txt`. Earlier failed
 development fixtures and the shortened online run are not counted as passes.
 
+## Transformation burst timing follow-up (local, not released)
+
+The optional transformation burst now queues on the new form's closing animation,
+then emits once the native model-change handshake has completed. It no longer
+waits for idle. Only that loaded upward transformation's closing startup freeze is
+released so nearby opponents can react during the animation. The existing
+Transformation Knockback checkbox controls this behavior; disabled behavior,
+power-down/defusion exclusions, resource loading stops, camera selection and
+unrelated attacks' pause rules remain in place. Native partner/giant sequences
+which keep their reload request active longer retain a pending burst until it is
+safe, rather than bypassing the loader. This does not implement mid-combo
+transformation admission, preloading, or fully pause-free transformations.
+
+The burst phase and ticks live in native rollback state and reset with each
+fighter. The experimental portable server checkpoint will need to encode both
+arrays explicitly when this change is eventually merged there; server work stays
+paused in its separate checkout.
+
+Verified locally with the Windows native game: custom power-up/down, shared and
+unshared transformation cameras, disabled option, all standing/combo/dash/ki guard
+cancels, and a rendered closing-animation capture. New checks require the actual
+recipient's knockback before the transformer returns to idle, a safely completed
+reload, exactly one burst, and no power-down burst. Paired custom-sharing clients
+passed enabled and disabled runs with delayed inputs and rollback, without a
+reported desync or saved-library modification. Concurrent Kaioken rush, Spirit
+Bomb, Dragon Fist and shared ultimate/transformation regressions passed. A
+sanitizer harness exercises the production ordinary-duel freeze body and burst
+eligibility, including other starters, real impact freeze timers and loading stops.
+Evidence: `port/build/transform-burst-timing/` and
+`port/build/tag-online/transform-burst-earlier-custom/` / `transform-burst-disabled/`.
+The launcher remains on Beta 51; this follow-up is not packaged or published yet.
+
 ## ReShade compatibility investigation
 
 ### Standing/combo smash-cancel follow-up
