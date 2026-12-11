@@ -1,6 +1,6 @@
 #ifdef PORT
 #define GRID_REAL_CHAR(id) PortGame_IsCharacter(id)
-#define TEAMSEL_ART_CHARACTER(id) PortGame_TableCharacter(id)
+#define TEAMSEL_ART_CHARACTER(id) PortGame_ArtCharacter(id)
 #define TEAMSEL_CHIP(id) TeamSel_Chip(id)
 #define TEAMSEL_PORTRAIT(id) PortGame_MenuPortrait(id)
 #define TEAMSEL_NAME_CHARACTER(id) (PortGame_IsCustomCharacter(id)?-1:(id))

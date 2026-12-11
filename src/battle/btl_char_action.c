@@ -1,5 +1,8 @@
 #include "common.h"
 #include "battle/btl_char_action.h"
+#include "battle/tag_options.h"
+#include "battle/tag_combat_options.h"
+#include "battle/tag_team.h"
 
 /*
  * Fighter action state machine, core part: 0x1E0290..0x1E3158.
@@ -1161,12 +1164,51 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
  *             pop the queue, enter the new one; otherwise three motion-layer steps;
  *   stage 5:  run phase of the (possibly new) action, then gauges and timers.
  */
+/* Native game state, included in rollback snapshots. A completed power-up
+   emits after its cinematic freeze, rather than trying to hit frozen players.
+   The short window ends immediately when the fighter starts another action. */
+static u8 transformBurstTicks[TAG_TEAM_CAPACITY];
+void TagCombat_Reset(int player) {
+    if((u32)player<TAG_TEAM_CAPACITY)transformBurstTicks[player]=0;
+}
+int TagCombat_TransformBurstActive(void *fighter) {
+    BtlActChr *chr=(BtlActChr *)fighter;
+    return (u32)chr->player<TAG_TEAM_CAPACITY && transformBurstTicks[chr->player]>0 &&
+        chr->act.current==0xB && Port_TagOption(TAG_OPT_TRANSFORM_BURST);
+}
+
 void BtlAct_Update(BtlActChr *chr) {
     BtlActState *act = &chr->act;
     BtlActHandler *tbl = gBtlActHandlers;
+    s32 chargeCancelled=0;
+
+    if((u32)chr->player<TAG_TEAM_CAPACITY) {
+        if(act->current!=0xB || !Port_TagOption(TAG_OPT_TRANSFORM_BURST)) TagCombat_Reset(chr->player);
+        else if(transformBurstTicks[chr->player])transformBurstTicks[chr->player]--;
+    }
 
     BtlChar_SetStage(chr, 4);
-    if (tbl[act->current] != NULL) {
+    /* Keep forced damage/death priority and the normal leave/enter cleanup.
+       Native guard selection also turns toward an opponent behind the fighter. */
+    if (act->request==-1 && Port_TagOption(TAG_OPT_CHARGE_GUARD_CANCEL) &&
+        TagCombat_CanGuardCancel(act->current,BtlAnim_GetId(chr))) {
+        extern s32 BtlInput_TestAction(BtlActChr *,s32,s32);
+        extern f32 BtlOpp_GetYawFromFacing(BtlActChr *);
+        if(BtlInput_TestAction(chr,0x22,1)) {
+            BtlAct_ClearQueue(chr);
+            /* BtlDecide_Main intentionally rejects fighters already charging.
+               Select only its guard branch here, never its other free inputs. */
+            if(BtlChar_TestFlag(chr,5) && __builtin_fabsf(BtlOpp_GetYawFromFacing(chr))>1.7f) {
+                BtlAct_SetQueue(chr,0,0x3A);
+                BtlAct_SetQueue(chr,1,0x38);
+            } else {
+                BtlAct_SetQueue(chr,0,0x38);
+            }
+            BtlAct_Request(chr,BtlAct_GetQueued(chr));
+            chargeCancelled=1;
+        }
+    }
+    if (!chargeCancelled && tbl[act->current] != NULL) {
         tbl[act->current](chr, BTLACT_PHASE_DECIDE);
     }
     {
@@ -1194,6 +1236,9 @@ void BtlAct_Update(BtlActChr *chr) {
     }
 #endif
     if (act->request != -1) {
+        s32 burst=act->request==0xB && Port_TagOption(TAG_OPT_TRANSFORM_BURST) &&
+            TagCombat_IsPowerUp(act->current,BtlAnim_GetId(chr),chr->form.unk0) &&
+            BtlAnim_GetProgress(chr)>=0.25f;
         if (tbl[act->current] != NULL) {
             tbl[act->current](chr, BTLACT_PHASE_LEAVE);
         }
@@ -1219,6 +1264,10 @@ void BtlAct_Update(BtlActChr *chr) {
         if (tbl[act->current] != NULL) {
             tbl[act->current](chr, BTLACT_PHASE_ENTER);
         }
+        if(burst && (u32)chr->player<TAG_TEAM_CAPACITY) {
+            transformBurstTicks[chr->player]=18;
+            BtlChar_SetFxBit(chr,8);
+        }
     } else {
         BtlAnim_FlushRequest(chr);
         BtlAnim_FlushRequestKeep(chr);
@@ -1230,6 +1279,7 @@ void BtlAct_Update(BtlActChr *chr) {
     if (gBtlActHandlers[act->current] != NULL) {
         gBtlActHandlers[act->current](chr, BTLACT_PHASE_RUN);
     }
+    if(TagCombat_TransformBurstActive(chr)) BtlChar_SetFlag(chr,0x4A);
     BtlAct_UpdateGauges(chr);
     BtlAct_UpdateTimers(chr);
 }

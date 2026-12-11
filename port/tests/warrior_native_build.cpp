@@ -5,6 +5,29 @@ using namespace WarriorNativeBuild;
 static std::string contents(const fs::path &p){std::string s;assert(WarriorRecipe::read(p,s));return s;}
 int main(int argc,char **argv) {
     assert(argc==2);auto root=fs::absolute(fs::u8path(argv[1]));
+    auto cleanup=root/"cleanup";auto builds=cleanup/".warrior-builds";
+    for(int i=0;i<6;i++) {
+        auto job=builds/("native-"+std::to_string(100+i));fs::create_directories(job/"previous");
+        assert(WarriorRecipe::write(job/"previous/0","recoverable model"));
+        assert(WarriorRecipe::write(job/"result.txt","backend=native\nfiles=1\n"));
+        fs::last_write_time(job/"result.txt",fs::file_time_type::clock::now()-std::chrono::hours(6-i));
+    }
+    fs::create_directories(builds/"native-999/previous"); // Incomplete: never prune.
+    fs::create_directories(builds/"native-preview-1/Preview");
+    fs::create_directories(cleanup/"mods/Personal");
+    cleanup_backups(cleanup);
+    for(int i=0;i<6;i++)assert(fs::exists(builds/("native-"+std::to_string(100+i)))==(i>=3));
+    assert(fs::exists(builds/"native-999/previous") && fs::exists(builds/"native-preview-1/Preview"));
+    assert(!remove_job(cleanup,cleanup/"mods/Personal"));
+    assert(!remove_job(cleanup,builds));
+    std::error_code linkError;
+    fs::create_directory_symlink(cleanup/"mods",builds/"linked",linkError);
+    if(!linkError)assert(!remove_job(cleanup,builds/"linked"));
+    fs::create_directories(builds/"nested-link");linkError.clear();
+    fs::create_directory_symlink(cleanup/"mods",builds/"nested-link/outside",linkError);
+    if(!linkError)assert(!remove_job(cleanup,builds/"nested-link"));
+    assert(fs::is_directory(cleanup/"mods/Personal"));
+    assert(remove_job(cleanup,builds/"native-preview-1"));
     auto clean=root/"clean-install";fs::create_directories(clean);
     std::string libraryError;
     assert(ensure_library(clean,libraryError));

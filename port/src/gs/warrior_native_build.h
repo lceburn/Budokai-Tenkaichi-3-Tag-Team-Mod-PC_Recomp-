@@ -6,10 +6,48 @@
 #include <functional>
 #include <cstdio>
 #include <set>
+#include <algorithm>
 
 namespace WarriorNativeBuild {
 using WarriorRecipe::Document;
 namespace fs=std::filesystem;
+
+// Only remove direct, ordinary job directories inside the canonical build root.
+// Refuse links anywhere in a job, including Windows junctions whose canonical
+// path leaves that job. Cleanup is best effort and never makes a save fail.
+inline bool remove_job(const fs::path &root,const fs::path &job) {
+    std::error_code ec;auto base=fs::canonical(root,ec);if(ec)return false;
+    auto builds=base/".warrior-builds";
+    if(fs::canonical(builds,ec)!=builds || ec)return false;
+    auto target=fs::absolute(job,ec).lexically_normal();
+    if(ec || target.parent_path()!=builds || fs::is_symlink(target,ec) || ec ||
+       fs::canonical(target,ec)!=target || ec || !fs::is_directory(target,ec) || ec)return false;
+    for(fs::recursive_directory_iterator i(target,ec),end;i!=end && !ec;i.increment(ec)) {
+        auto actual=fs::canonical(i->path(),ec);
+        if(ec || fs::is_symlink(i->path(),ec) || ec || actual!=i->path().lexically_normal())return false;
+    }
+    if(ec)return false;
+    fs::remove_all(target,ec);return !ec;
+}
+inline void cleanup_backups(const fs::path &root,size_t keep=3) {
+    std::error_code ec;auto base=fs::canonical(root,ec);if(ec)return;
+    auto builds=base/".warrior-builds";
+    if(fs::canonical(builds,ec)!=builds || ec)return;
+    std::vector<std::pair<fs::file_time_type,fs::path>> completed;
+    for(fs::directory_iterator i(builds,ec),end;i!=end && !ec;i.increment(ec)) {
+        auto name=i->path().filename().u8string();
+        if(name.size()<=7 || name.compare(0,7,"native-") ||
+           name.find_first_not_of("0123456789",7)!=std::string::npos)continue;
+        auto marker=i->path()/"result.txt";std::string result;
+        if(fs::is_symlink(i->path(),ec) || ec || fs::is_symlink(marker,ec) || ec) {ec.clear();continue;}
+        if(!WarriorRecipe::read(marker,result) || result.compare(0,15,"backend=native\n"))continue;
+        auto time=fs::last_write_time(marker,ec);if(ec){ec.clear();continue;}
+        completed.push_back({time,i->path()});
+    }
+    if(ec)return;
+    std::sort(completed.begin(),completed.end(),[](const auto &a,const auto &b){return a>b;});
+    for(size_t i=keep;i<completed.size();i++)remove_job(base,completed[i].second);
+}
 
 inline bool metadata_key(const std::string &key) {
     return key=="name" || key=="title" ||
@@ -196,6 +234,7 @@ inline bool publish(const fs::path &root,const std::vector<FileEdit> &files,
         return false;
     }
     WarriorRecipe::write(job/"result.txt","backend=native\nfiles="+std::to_string(files.size())+"\n");
+    cleanup_backups(root);
     return true;
 }
 inline bool publish_metadata(const fs::path &root,const std::vector<FileEdit> &files,std::string &error,Replace replace=atomic_replace) {

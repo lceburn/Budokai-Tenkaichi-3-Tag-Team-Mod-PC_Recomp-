@@ -3,6 +3,7 @@
 #include "warrior_native_sources.h"
 #include "warrior_native_materials.h"
 #include "warrior_native_head.h"
+#include "warrior_native_head_source.h"
 #include "warrior_native_moves.h"
 #include "warrior_native_hands.h"
 #include "warrior_native_body_model.h"
@@ -26,7 +27,8 @@ inline bool experimental_head(const Document &recipe) {
     bool any=false;
     for(const char *key:{"head","face","hair"}) {
         const auto source=recipe.get(key);if(source.empty())continue;
-        if(source=="none" || source.find(", costume ")!=std::string::npos)return false;
+        std::string name,error;int costume;
+        if(source=="none" || !WarriorNativeHeadSource::parse(source,name,costume,error))return false;
         any=true;
     }
     return any;
@@ -116,6 +118,21 @@ inline bool part_model(const fs::path &root,const WarriorNativeSources::Model &s
     if(resolvedIndex)*resolvedIndex=index;
     error.clear();return true;
 }
+struct HeadSource {unsigned mask;WarriorNativeSources::Model model;int costume;};
+inline bool head_model(const fs::path &root,const HeadSource &source,int outfit,bool damage,
+                       WarriorNativePack::Pack &out,std::string &error,int &resolved) {
+    if(source.costume<0)return part_model(root,source.model,outfit,damage,out,error,&resolved);
+    if(!part_model(root,source.model,source.costume,false,out,error,&resolved))return false;
+    if(resolved!=source.costume){error="The selected head donor outfit is unavailable.";return false;}
+    if(damage) {
+        WarriorNativePack::Pack damaged;int index;
+        if(!part_model(root,source.model,source.costume,true,damaged,error,&index))return false;
+        // Missing damaged outfit falls back to that same intact outfit, not
+        // the donor's first costume, which can have different hair geometry.
+        if(index==source.costume+4){out=std::move(damaged);resolved=index;}
+    }
+    return true;
+}
 // Root translation of skeleton node 3, used by the reference animation scaler.
 inline bool skeleton_height(const WarriorNativePack::Pack &pack,float &height) {
     if(pack.entries.size()<3)return false;
@@ -153,7 +170,7 @@ inline bool generate(const fs::path &root,const Document &recipe,const fs::path 
     std::vector<std::string> formRecords(4);
     for(unsigned i=0;i<4;i++)if(!WarriorNativeForms::record(recipe.get("form"+std::to_string(i+1)),i,family,self,formRecords[i],error))return false;
     WarriorNativeSources::Model body,moves,voice,style,hands,aura,bodyEffects;
-    std::vector<std::pair<unsigned,WarriorNativeSources::Model>> headParts;
+    std::vector<HeadSource> headParts;
     std::vector<std::pair<unsigned,WarriorNativeSources::Model>> bodyParts;
     std::vector<WarriorNativeMotionGroups::Selection> motionGroups;
     std::vector<WarriorNativeAttacks::Selection> attacks;
@@ -186,12 +203,14 @@ inline bool generate(const fs::path &root,const Document &recipe,const fs::path 
     }
     for(const auto &choice:std::vector<std::pair<const char *,unsigned>>{{"head",1},{"face",2},{"hair",4}}) {
         auto name=recipe.get(choice.first);if(name.empty())continue;
+        int costume;
+        if(!WarriorNativeHeadSource::parse(name,name,costume,error))return false;
         WarriorNativeSources::Model part;
         if(!WarriorNativeSources::model(root,name,part,error))return false;
         if(WarriorNativeSources::bt4_origin(part.pack)!=bt4){error="Native head parts must use the body's data profile.";return false;}
         bool combined=false;
-        for(auto &existing:headParts)if(existing.second.id==part.id){existing.first|=choice.second;combined=true;break;}
-        if(!combined)headParts.emplace_back(choice.second,std::move(part));
+        for(auto &existing:headParts)if(existing.model.id==part.id && existing.costume==costume){existing.mask|=choice.second;combined=true;break;}
+        if(!combined)headParts.push_back({choice.second,std::move(part),costume});
     }
     if(hand_edit(recipe) && !WarriorNativeSources::model(root,recipe.get("hands"),hands,error))return false;
     if(!recipe.get("aurafrom").empty() && !WarriorNativeSources::model(root,recipe.get("aurafrom"),aura,error))return false;
@@ -215,9 +234,11 @@ inline bool generate(const fs::path &root,const Document &recipe,const fs::path 
         auto original=model;WarriorNativePack::Pack normalModel;
         std::vector<WarriorNativeMaterials::Material> normalMaterials;
         for(int damage=0;damage<2;damage++) {
+            int bodyVariant=outfit;
             if(damage) {
                 if(!WarriorNativeSources::asset(root,1427+body.id*10+outfit,raw,error))return false;
                 if(!WarriorNativePack::decode(raw,model,error) || !valid_model(model))model=original;
+                else bodyVariant+=4;
             }
             if(!WarriorNativeMoves::common(model,moves.pack,error))return false;
             if(!recipe.get("bodyfx").empty() && !WarriorNativeBodyEffects::apply(model,bodyEffects.pack,error))return false;
@@ -226,24 +247,26 @@ inline bool generate(const fs::path &root,const Document &recipe,const fs::path 
             for(const auto &camera:cameras)if(!WarriorNativeAttacks::camera(model,camera,error))return false;
             if(!stock_animation_scale(model,body.pack,moves.pack,error,motionGroups,body.id==moves.id,attackScales))return false;
             if(!recipe.get("aurafrom").empty() && !WarriorNativeAura::apply(model,aura.pack,error))return false;
+            bool explicitHeadCostume=false;for(const auto &source:headParts)explicitHeadCostume|=source.costume>=0;
+            unsigned bodyIdentity=explicitHeadCostume?body.id*8+bodyVariant:body.id;
+            unsigned headId=bodyIdentity,faceId=bodyIdentity;
             for(const auto &source:headParts) {
                 WarriorNativePack::Pack assembled,part;
-                if(!part_model(root,source.second,outfit,damage!=0,part,error) ||
-                   !WarriorNativeHead::compose(model,part,assembled,error,source.first,true))return false;
+                int resolved;
+                if(!head_model(root,source,outfit,damage!=0,part,error,resolved) ||
+                   !WarriorNativeHead::compose(model,part,assembled,error,source.mask,true))return false;
                 model=std::move(assembled);
+                unsigned identity=explicitHeadCostume?source.model.id*8+resolved:source.model.id;
+                if(source.mask&1u)headId=identity;
+                if(source.mask&2u)faceId=identity;
             }
             // Fit all independent surfaces before stitching their shared
             // boundaries. Stitching a face against an intermediate head can
             // select different neighboring vertices than the final assembly.
             if(!headParts.empty()) {
-                unsigned headId=body.id,faceId=body.id;
-                for(const auto &source:headParts) {
-                    if(source.first&1u)headId=source.second.id;
-                    if(source.first&2u)faceId=source.second.id;
-                }
                 std::vector<WarriorNativeParts::Record> rows;
                 if(!WarriorNativeParts::records(model.entries[2],rows,error))return false;
-                auto identity=[&](unsigned node){return node==46 || node==47?headId:node==48?faceId:body.id;};
+                auto identity=[&](unsigned node){return node==46 || node==47?headId:node==48?faceId:bodyIdentity;};
                 for(const auto &row:rows)if(row.node>=46 && row.node<=48 && row.parent>=0 &&
                     identity(row.node)!=identity(rows[row.parent].node))
                     if(!WarriorNativeSeams::stitch(model.entries[2],row,rows[row.parent],nullptr,error))return false;

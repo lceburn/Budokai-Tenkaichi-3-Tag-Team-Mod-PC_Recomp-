@@ -326,6 +326,7 @@ void BtlChar_Reset(BtlMgrChr *chr) {
     BtlMgrMember *mem;
     BattleResult *res;
 
+    {extern void TagCombat_Reset(s32);TagCombat_Reset(chr->side);}
     BtlChar_SetStage(chr, BTL_CHR_STAGE_RESET);
     chr->optA = BattleSide_GetOptionA(side);
     chr->optBOff = BattleSide_GetOptionB(side) == 0;

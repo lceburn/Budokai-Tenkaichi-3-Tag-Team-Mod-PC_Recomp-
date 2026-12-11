@@ -3,6 +3,7 @@
 #include "common.h"
 #include "battle/btl_char_hit.h"
 #include "battle/tag_options.h"
+#include "battle/tag_combat_options.h"
 #include "battle/tag_team.h"
 #ifdef PORT
 #include "bt3_zcounter2.h"
@@ -183,6 +184,7 @@ s32 BtlHit_GetVoiceKind(s32 reaction) {
 s32 BtlHit_GetHitNo(HitChr *chr) {
     HitObj *obj = BtlChar_GetObj(chr);
 
+    if(TagCombat_TransformBurstActive(chr)) return chr->status.contact;
     if (TagContact_Has(chr->player,-1)) {
         return obj->hitNo;
     }
@@ -309,7 +311,7 @@ void BtlHit_ApplyGuard(HitChr *atk, HitChr *def, u32 result) {
 
 /* Attacker flags 0x4A / 0x4B: raise "contact" (0x65) when the opponent's node 3 is within 5 (0x4A) or 2 (0x4B)
  * body sizes, clamped to 20..150. Always returns 0. */
-s32 BtlHit_CheckNear(HitChr *a, HitChr *b) {
+static s32 BtlHit_InNearRange(HitChr *a, HitChr *b) {
     Vec4 pa;
     Vec4 pb;
     Vec4 d;
@@ -334,7 +336,10 @@ s32 BtlHit_CheckNear(HitChr *a, HitChr *b) {
     BtlCharApi_GetNodePos(a->objId, 3, &pa);
     BtlCharApi_GetNodePos(b->objId, 3, &pb);
     Vec4_Sub(&d, &pa, &pb);
-    if (Vec3_Length(&d) < range) {
+    return Vec3_Length(&d)<range;
+}
+s32 BtlHit_CheckNear(HitChr *a, HitChr *b) {
+    if (BtlHit_InNearRange(a,b)) {
         BtlChar_SetFlag(a, 0x65);
         if (BtlChar_TestFlag(a, 0x4B)) {
             BtlChar_ClearFlag(a, 0x4B);
@@ -468,9 +473,17 @@ s32 BtlHit_IsVoid(HitChr *atk, HitChr *def) {
     s32 behind;
     u32 flags;
 
-    if (BtlChar_TestFlag(atk, 0xBA)) {
-        return 1;
-    }
+    if(TagCombat_TransformBurstActive(atk)) {
+        /* BA describes sight to the locked opponent. A radial burst must
+           instead respect stage obstruction to this actual recipient. */
+        u8 seg[0x20];Vec4 a,b;
+        extern void ColSeg_Set(void *,Vec4 *,Vec4 *);
+        extern s32 StgCol_TraceSegment(void *);
+        BtlCharApi_GetNodePos(atk->objId,0x2F,&a);
+        BtlCharApi_GetNodePos(def->objId,0x2F,&b);
+        ColSeg_Set(seg,&a,&b);
+        if(StgCol_TraceSegment(seg))return 1;
+    } else if (BtlChar_TestFlag(atk, 0xBA)) return 1;
     if (k == 0x55) {
         if (BtlChar_TestFlag(def, 0x43)) {
             return 1;
@@ -1065,15 +1078,23 @@ static s32 contactActor=-1,contactVictim=-1;
 s32 TagHit_Target(s32 actor) {return actor==contactActor?contactVictim:-1;}
 void BtlHit_TestHit(HitChr *chr) {
     s32 actor=chr->player,locked=TagTeam_Target(actor),kind=BtlAtk_GetId(chr);
-    s32 i,full,handled=0,multi=TagTeam_Active() && Port_TagOption(TAG_OPT_MELEE_CONTACT) && kind>=0 && kind!=0x55 && kind!=0x56;
+    s32 burst=TagCombat_TransformBurstActive(chr);
+    s32 i,full,handled=0,multi=TagTeam_Active() &&
+        (Port_TagOption(TAG_OPT_MELEE_CONTACT) || burst) &&
+        kind>=0 && kind!=0x55 && kind!=0x56;
     if(BtlChar_TestFlag(chr,0x60) || kind<0)return;
     for(i=0;i<(multi?BtlChar_GetCount():1);i++) {
         s32 victim=multi?i:locked;
         HitChr *opp;
         if(multi && !TagTeam_IsEnemy(actor,victim))continue;
         if(!TagTeam_CanContact(actor,victim))continue;
-        if(!TagContact_Has(actor,victim) && !(victim==locked && BtlChar_TestFlag(chr,0x65)))continue;
-        contactActor=actor;contactVictim=victim;opp=BtlChar_Get(victim);
+        opp=BtlChar_Get(victim);
+        /* Proximity flag 65 belongs to the attacker, not a particular enemy.
+           For the added radial burst, test each recipient's actual range;
+           never let a nearby enemy make a distant locked target eligible. */
+        if(burst ? !BtlHit_InNearRange(chr,opp) :
+           !TagContact_Has(actor,victim) && !(victim==locked && BtlChar_TestFlag(chr,0x65)))continue;
+        contactActor=actor;contactVictim=victim;
 #ifdef PORT
         /* The current tag contact pair is visible through BtlOpp_GetPlayer.
            Counter each eligible defender before resolving this pair. */

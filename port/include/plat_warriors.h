@@ -58,6 +58,7 @@ int PortWarriors_ModelRole(int outfit,int damaged);
 const char *PortWarriors_Folder(int index);
 const char *PortWarriors_Name(int index);
 const char *PortWarriors_TemplateName(int index);
+const char *PortWarriors_PortraitName(int index);
 const char *PortWarriors_VoiceName(int index);
 const char *PortWarriors_AttackName(int index,int slot);
 /* Packed 0xBBGGRR, or -1 when no custom aura colour was saved. */

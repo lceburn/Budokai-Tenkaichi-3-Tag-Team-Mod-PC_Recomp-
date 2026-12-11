@@ -23,6 +23,7 @@ int PortGame_WarriorFormField(int chara,int slot,int field);
    Cells are nine 32-bit words; capacity includes the trailing padded row. */
 int PortGame_WarriorGrid(void *cells,int count,int capacity);
 int PortGame_MenuPortrait(int chara);
+int PortGame_ArtCharacter(int chara);
 int PortGame_CheckPortraitHeader(const void *header,int headerSize,int fileSize);
 int PortGame_WarriorPortraitValid(int chara);
 int PortGame_CheckWarriorChip(const void *data,int size);

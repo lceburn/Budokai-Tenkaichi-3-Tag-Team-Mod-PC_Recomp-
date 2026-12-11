@@ -15,6 +15,8 @@ int main(int argc,char **argv) {
         std::string value;assert(!record(invalid,0,{"Base","Next"},"Base",value,error));
     }
     std::string value;assert(record("",3,{},"Base",value,error) && value=="0,1,1,-1,0,-1");
+    assert(record("0,1,Next",0,{"Base","Next"},"Base",value,error) && value=="0,1,1,-1,0,@Next");
+    assert(record("0,0,Next",0,{"Base","Next"},"Base",value,error) && value=="0,0,2,-1,0,@Next");
     auto original=manifest.raw;auto invalid=edited;replace(invalid,"form4","9,0,Next");
     assert(!update(before,invalid,manifest,{"Base","Next"},"Base",error) && manifest.raw==original);
     assert(update(edited,before,manifest,{"Base","Next"},"Base",error));

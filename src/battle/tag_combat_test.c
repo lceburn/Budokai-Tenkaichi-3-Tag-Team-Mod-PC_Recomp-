@@ -1,0 +1,149 @@
+/* Opt-in native dispatcher / live transformation regressions. No normal-play
+   calls; cinema cases 29/30 or socket cases 14/15 select these fixtures. */
+#include "common.h"
+#include "battle/tag_team.h"
+#include "battle/tag_options.h"
+#include "battle/tag_combat_options.h"
+#include "battle/btl_char_action.h"
+#include "battle/btl_char_mgr.h"
+#include "battle/btl_char_move.h"
+#include "battle/btl_input.h"
+#include "battle/btl_act_j.h"
+#include "battle/stg_a.h"
+extern BtlMgrChr *BtlChar_Get(s32);
+extern BtlMgrGauge *BtlMember_GetActiveGauge(BtlMgrChr *);
+extern BtlMgrMember *BtlMember_GetActive(BtlMgrChr *);
+extern void Port_TagTestCheck(s32,s32);
+extern s32 BtlAnim_GetId(BtlMgrChr *),BtlChar_TestFlag(BtlMgrChr *,s32);
+extern s32 BtlCharApi_IsChargingKiBlast(s32),BtlCharApi_IsChanging(s32);
+extern void BtlAnim_Play(BtlMgrChr *,s32,f32);
+extern void BtlChar_Place(BtlMgrChr *,Vec4 *,Vec4 *,s32);
+extern s32 BtlStage_FindZoneNear(s32,Vec4 *);
+extern void *EftCharSlot_Get1(s32);
+extern void BtlChar_SetHeldFlag(BtlMgrChr *,s32);
+extern void Port_TagClashTrace(s32,s32,s32,s32,s32);
+extern void Port_TagSpecialTrace(s32,s32,s32,s32,s32),Port_TagTestPositions(u32,u32);
+extern s32 BtlAtk_GetId(BtlMgrChr *),BtlAtk_GetFlags(BtlMgrChr *);
+extern void BtlCharApi_GetNodePos(s32,s32,Vec4 *);
+extern f32 BtlCharApi_GetHeight(s32);
+
+static const s32 charges[][2]={
+    {0x47,0x4A},{0x48,0x4D},{0x49,0x50},{0x4A,0x53},{0x4B,0x56},{0x4C,0x59},
+    {0x53,0x65},{0x54,0x68},{0x55,0x5F},{0x56,0x62},{0x57,0x5C},{0x58,0x6B},
+    {0x5E,0x41},{0x5F,0x44},{0x60,0x47},{0x61,0x90},{0x62,0x90},
+    {0x64,0x56},{0x65,0x59},{0x66,0x199},
+    {0xAF,0x7B},{0xB1,0x84},{0xB1,0x87},{0xB1,0x8A},{0xB3,0x8D}
+};
+static void guard_test(s32 tick) {
+    s32 n=(tick-30)/20,step=(tick-30)%20,action,motion;
+    BtlMgrChr *a=BtlChar_Get(0);
+    BtlActChr *act=(BtlActChr *)a;
+    BtlInputChr *in=(BtlInputChr *)a;
+    if(tick<30)return;
+    if(n>=(s32)(sizeof(charges)/sizeof(charges[0]))) {
+        if(step==0)Port_TagTestCheck(1,99);
+        return;
+    }
+    action=charges[n][0];motion=charges[n][1];
+    /* Native enter creates charge resources. Drive mapped gameplay commands
+       through the real dispatcher; do not request guard in the fixture. */
+    if(step==0 || step==5 || step==10 || step==15) {
+        Port_TagOptionSet(TAG_OPT_CHARGE_GUARD_CANCEL,step!=0);
+        /* Keep this isolated dispatcher test airborne; the usual per-frame
+           ground probe does not run between the directed dispatch calls. */
+        BtlChar_SetHeldFlag(a,0xE);
+        BtlAct_ClearQueue(act);BtlAct_Request(act,0xB);BtlAct_Update(act);
+        in->input.cmdHeld=BTLC_RUSH_H;in->input.held=BTLB_RUSH|BTLB_BLAST;
+        BtlChar_SetHeldFlag(a,0xE);
+        BtlAct_Request(act,action);BtlAct_Update(act);
+        Port_TagClashTrace(tick,action,step,-1,act->act.current);
+        Port_TagTestCheck(act->act.current==action,3150+n);
+        BtlAnim_Play(a,motion+(step==10?1:step==15?2:0),0);
+        act->act.request=-1;
+        in->input.cmdHeld=BTLC_GUARD_H|BTLC_RUSH_H;
+        in->input.held=BTLB_GUARD|BTLB_RUSH|BTLB_BLAST;
+        BtlChar_SetHeldFlag(a,0xE);
+        BtlAct_Update(act);
+        Port_TagClashTrace(tick,action,step,Port_TagOption(TAG_OPT_CHARGE_GUARD_CANCEL),act->act.current);
+        Port_TagTestCheck(!Port_TagOption(TAG_OPT_CHARGE_GUARD_CANCEL) || step==15 ? act->act.current!=0x38 && act->act.current!=0x3A :
+                          act->act.current==0x38 || act->act.current==0x3A,2900+n*4+step/5);
+    }
+    if((step==9 || step==14) && Port_TagOption(TAG_OPT_CHARGE_GUARD_CANCEL)) {
+        Port_TagTestCheck(!BtlCharApi_IsChargingKiBlast(a->objId),3010+n);
+        if(action>=0xAF)Port_TagTestCheck(EftCharSlot_Get1(a->objId)==0,3050+n);
+    }
+}
+
+static void transform_test(s32 tick) {
+    static s32 original,target,phase,settled,seen,enemyReact,allyReact,farReact,near,ally,far,enabled;
+    BtlMgrChr *a=BtlChar_Get(0);
+    BtlActChr *act=(BtlActChr *)a;
+    BtlMgrGauge *g=BtlMember_GetActiveGauge(a);
+    s32 i,current=BtlMember_GetActive(a)->chara;
+    if(tick==30) {
+        original=current;target=PortGame_WarriorFormTarget(current,0);
+        Port_TagTestCheck(PortGame_IsCustomCharacter(original) && target!=0xFF,3100);
+        Port_TagOptionSet(TAG_OPT_KEEP_NONULT_CAMERA,1);
+        Port_TagOptionSet(TAG_OPT_MELEE_CONTACT,0); /* Bubble is not a melee option. */
+        Port_TagOptionSet(TAG_OPT_TRANSFORM_BURST,1);
+        enabled=Port_TagOption(TAG_OPT_TRANSFORM_BURST);
+        near=ally=far=-1;
+        for(i=1;i<TagTeam_Count();i++) {
+            if(TagTeam_IsEnemy(0,i)) {if(near<0)near=i;else far=i;}
+            else ally=i;
+        }
+        Port_TagTestCheck(near>=0 && far>=0 && ally>=0,3110);
+        for(i=0;i<TagTeam_Count();i++) {
+            BtlMgrChr *c=BtlChar_Get(i);StgGroundHit floor;
+            Vec4 p={i==far?500.0f:0,0,i==0?0:i==ally?-10.0f:10.0f,1},r={0,i==0?0:3.14159265f,0,0};
+            p.y=BtlStage_GetTop()+1;BtlStage_ProbeGround(-1,&p,&floor);p.y=floor.y;
+            BtlAct_ClearQueue((BtlActChr *)c);BtlAct_Request((BtlActChr *)c,0xB);
+            BtlChar_Place(c,&p,&r,BtlStage_FindZoneNear(-1,&p));
+            c->freeze=c->freezeNext=0;
+            BtlMember_GetActiveGauge(c)->health=100000;
+        }
+        while(TagTeam_Target(0)!=far)TagTeam_CycleTarget(0);
+    }
+    if(tick==60) {
+        g->blast=g->blastMax;
+        Port_TagTestCheck(BtlAct_QueueTransform((BtlActJChr *)a,0),3101);
+        BtlAct_Request(act,BtlAct_GetQueued(act));phase=1;
+    }
+    if(phase==1) {
+        if(TagCombat_TransformBurstActive(a)) {
+            Vec4 pa,pb;
+            seen++;
+            Port_TagSpecialTrace(tick,BtlChar_TestFlag(a,0x4A),TagTeam_CinematicPaused(near),TagTeam_CanContact(0,near),BtlAtk_GetId(a));
+            Port_TagClashTrace(tick,near,BtlChar_TestFlag(BtlChar_Get(near),0x42),BtlAtk_GetFlags(a),BtlChar_Get(near)->action);
+            BtlCharApi_GetNodePos(a->objId,3,&pa);
+            BtlCharApi_GetNodePos(BtlChar_Get(near)->objId,3,&pb);
+            Port_TagTestPositions((u32)&pa,(u32)&pb);
+            Port_TagClashTrace(tick,(s32)(BtlCharApi_GetHeight(a->objId)*1000),0,0,0);
+        }
+        if(BtlChar_Get(near)->action>=0xC0 && BtlChar_Get(near)->action<=0xDE)enemyReact++;
+        if(BtlChar_Get(ally)->action>=0xC0 && BtlChar_Get(ally)->action<=0xDE)allyReact++;
+        if(BtlChar_Get(far)->action>=0xC0 && BtlChar_Get(far)->action<=0xDE)farReact++;
+    }
+    if(phase==2)Port_TagTestCheck(!TagCombat_TransformBurstActive(a),3102);
+    if(phase && current==(phase==1?target:original) && a->action==0xB &&
+       !BtlCharApi_IsChanging(a->objId))settled++;
+    else settled=0;
+    if(settled==30) {
+        Port_TagTestCheck(BtlMember_GetActiveGauge(BtlChar_Get(ally))->health==100000,3103);
+        Port_TagTestCheck(BtlMember_GetActiveGauge(BtlChar_Get(far))->health==100000,3104);
+        if(phase==2){Port_TagTestCheck(1,99);phase=0;return;}
+        Port_TagTestCheck((seen>0)==enabled,3105);
+        /* A nearby non-target enemy must receive the native burst reaction. */
+        Port_TagClashTrace(tick,enemyReact,allyReact,farReact,0);
+        Port_TagTestCheck((enemyReact>0)==enabled && !allyReact && !farReact,3106);
+        Port_TagTestCheck(PortGame_WarriorFormField(current,0,1)==1,3107);
+        g->blast=g->blastMax;
+        Port_TagTestCheck(BtlAct_QueueTransform((BtlActJChr *)a,0),3108);
+        BtlAct_Request(act,BtlAct_GetQueued(act));phase=2;settled=0;
+    }
+    if(tick==1400)Port_TagTestCheck(0,3109);
+}
+void TagCombat_TestTick(s32 tick,s32 kind) {
+    if(kind==29)guard_test(tick);
+    else transform_test(tick);
+}

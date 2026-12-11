@@ -1,4 +1,5 @@
 #include "common.h"
+#include "battle/tag_combat_options.h"
 #ifdef PORT
 #include "sys/common.h"
 #endif
@@ -715,6 +716,7 @@ s32 BtlAtk_GetId(BtlTechChr *chr) {
     f32 last;
     s32 b;
 
+    if(TagCombat_TransformBurstActive(chr)) return 0x66;
     if (BtlAct_IsAttackId(action)) {
         return BtlAtk_GetActionRow(action - 0x70)->atkId;
     }
@@ -1396,7 +1398,10 @@ s32 BtlParam_GetSlotCost(BtlTechChr *chr, s32 slot) {
 /* Parameter +0xA0 + slot. */
 s32 BtlParam_GetSlotA0(BtlTechChr *chr, s32 slot) {
 #ifdef PORT
-    if(PortGame_IsCustomCharacter(BtlChar_GetObj(chr)->chara))return 0;
+    if(PortGame_IsCustomCharacter(BtlChar_GetObj(chr)->chara)){
+        s32 sequence=PortGame_WarriorFormField(BtlChar_GetObj(chr)->chara,slot,1);
+        return sequence<0?0:sequence;
+    }
 #endif
     return BtlChar_GetObj(chr)->param->transSeq[slot];
 }
@@ -1404,7 +1409,10 @@ s32 BtlParam_GetSlotA0(BtlTechChr *chr, s32 slot) {
 /* Parameter +0xA4 + slot. */
 s32 BtlParam_GetSlotA4(BtlTechChr *chr, s32 slot) {
 #ifdef PORT
-    if(PortGame_IsCustomCharacter(BtlChar_GetObj(chr)->chara))return 2;
+    if(PortGame_IsCustomCharacter(BtlChar_GetObj(chr)->chara)){
+        s32 kind=PortGame_WarriorFormField(BtlChar_GetObj(chr)->chara,slot,2);
+        return kind<0?2:kind;
+    }
 #endif
     return BtlChar_GetObj(chr)->param->transKind[slot];
 }

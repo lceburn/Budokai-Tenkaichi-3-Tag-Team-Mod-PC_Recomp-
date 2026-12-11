@@ -139,6 +139,14 @@ static int warrior_named_donor(int c,int voice) {
 int PortGame_TableCharacter(int c) {
     return PortGame_IsCustomCharacter(c)?warrior_named_donor(c,0):c;
 }
+int PortGame_ArtCharacter(int c) {
+    const char *name;int i;
+    if(!PortGame_IsCustomCharacter(c))return c;
+    name=PortWarriors_PortraitName(PortGame_WarriorIndex(c));
+    if(name)for(i=0;i<250;i++)if(names[i][0] && !strcmp(name,names[i]))return i;
+    /* Old imported recipes may omit body/portrait metadata. */
+    return PortGame_TableCharacter(c);
+}
 int PortGame_UsesBT4Rules(int c) {
     return PortGame_IsBT4() && (!PortGame_IsCustomCharacter(c) || PortWarriors_UsesBT4Rules(PortGame_WarriorIndex(c)));
 }
@@ -175,7 +183,7 @@ int PortGame_WarriorPortraitValid(int c) {
 int PortGame_MenuPortrait(int c) {
     if(PortGame_IsCustomCharacter(c)) {
         if(PortGame_WarriorPortraitValid(c))return warrior_file(c,PORT_WARRIOR_PORTRAIT);
-        c=PortGame_TableCharacter(c);
+        c=PortGame_ArtCharacter(c);
     }
     return (PortGame_IsBT4()?0x71C:0x2F9)+c;
 }
@@ -429,11 +437,12 @@ int PortGame_WarriorFormTarget(int chara,int slot) {
     if(!PortGame_IsCustomCharacter(chara) || slot<0 || slot>=4)return 0xFF;
     target=PortWarriors_FormTarget(index,slot);
     character=index>=PORT_WARRIOR_LOCAL_KEY?PortWarriors_LocalCharacter(target):PortGame_WarriorCharacter(target);
-    /* First supported manifest family: cost, standard sequence, basic change,
-       no prop override, preserve damage. Other families remain unavailable. */
+    /* Standard upward change or vanilla zero-cost return-to-base sequence.
+       Both preserve damage and have no prop override. */
     if(target<0 || (index>=PORT_WARRIOR_LOCAL_KEY?target==index-PORT_WARRIOR_LOCAL_KEY:target==index) || !PortGame_IsCustomCharacter(character) ||
        PortWarriors_FormField(index,slot,0)<0 || PortWarriors_FormField(index,slot,0)>5 ||
-       PortWarriors_FormField(index,slot,1)!=0 || PortWarriors_FormField(index,slot,2)!=2 ||
+       !((PortWarriors_FormField(index,slot,1)==0 && PortWarriors_FormField(index,slot,2)==2) ||
+         (PortWarriors_FormField(index,slot,0)==0 && PortWarriors_FormField(index,slot,1)==1 && PortWarriors_FormField(index,slot,2)==1)) ||
        PortWarriors_FormField(index,slot,3)!=-1 || PortWarriors_FormField(index,slot,4)!=0)return 0xFF;
     return character;
 }

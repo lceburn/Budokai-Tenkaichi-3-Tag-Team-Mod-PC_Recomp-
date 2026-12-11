@@ -29,11 +29,11 @@ inline bool record(const std::string &value,unsigned slot,const std::set<std::st
     auto first=value.find(','),second=first==std::string::npos?first:value.find(',',first+1);
     if(first==std::string::npos || second==std::string::npos) {error="Invalid native form link.";return false;}
     auto cost=value.substr(0,first),mode=value.substr(first+1,second-first-1),target=value.substr(second+1);
-    if(cost.size()!=1 || cost[0]<'0' || cost[0]>'5' || mode!="0" ||
+    if(cost.size()!=1 || cost[0]<'0' || cost[0]>'5' || (mode!="0" && mode!="1") || (mode=="1" && cost!="0") ||
        !folder_ok(target) || target==self || !family.count(target)) {
-        error="Choose another saved form and a stock cost from zero to five.";return false;
+        error="Choose another saved form. Return to base costs zero; transformations cost zero to five stocks.";return false;
     }
-    out=cost+",0,2,-1,0,@"+target;return true;
+    out=cost+(mode=="1"?",1,1,-1,0,@":",0,2,-1,0,@")+target;return true;
 }
 inline bool replace(WarriorRecipe::Document &document,const std::string &key,const std::string &value) {
     std::string prefix=key+"=";size_t found=std::string::npos;unsigned count=0;

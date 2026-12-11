@@ -24,6 +24,7 @@ static s32 lastPage,lastRow,lastTab;
 static s32 surface,previewStarted,previewState;
 static s32 surfaceDamaged;
 static s32 layerPart;
+static s32 formMode;
 static const char *layerKeys[]={"hair","head","face","chest","waist","upperarms","forearms","hands","hips","shins","feet","accessories","tail"};
 static s32 playtestRequest;
 s32 gPortWarriorPlaytest;
@@ -32,6 +33,19 @@ static const char keys[]="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz01
 static void zw_page(s32 next){if(page==ZW_NAME_PAD)PortTbo_TextMode(0);page=next;if(page==ZW_NAME_PAD)PortTbo_TextMode(1);}
 static void zw_info(char *message){Ps_Copy(notice,message,sizeof(notice));zw_page(ZW_NOTICE);}
 static s32 zw_count(void){s32 i,n=0;for(i=0;i<ZW_FIELD_COUNT;i++)if(zwFields[i].tab==tab && zw_native_editable(i))n++;return n+(tab==3 || tab==1);}
+static s32 zw_head_field(s32 id){return id==ZW_HEADSET || id==ZW_HEAD || id==ZW_HAIR || id==ZW_FACE;}
+static s32 zw_head_costumes(void){
+    s32 i,n;const char *name;
+    if(choice<0 || choice>=choiceCount || choices[choice]<0)return 0;
+    name=PortTbo_WarriorDonor(choices[choice]);
+    for(i=0;i<250;i++){
+        const char *candidate=PortGame_CharacterName(i);
+        if(name && candidate && !strcmp(name,candidate)){
+            n=PortGame_Costumes(i);return n<1?1:n>4?4:n;
+        }
+    }
+    return 1;
+}
 static s32 zw_field(s32 at){s32 i;for(i=0;i<ZW_FIELD_COUNT;i++)if(zwFields[i].tab==tab && zw_native_editable(i) && at--==0)return i;return -1;}
 static const char *zw_help(s32 id) {
     switch(id) {
@@ -82,6 +96,7 @@ static void zw_done_text(void){if(PortZwNative_Write(field,(u32)text))zw_page(ZW
 static void zw_choose(s32 id) {
     s32 i;const char *name;char sourceValue[512],*separator;
     field=id;choice=0;choiceCount=0;parameter=id==ZW_ULTIMATE || id==ZW_ULTIMATEFX?3:1;
+    if(zw_head_field(id))parameter=0;
     zw_read(field,value,sizeof(value));
     Ps_Copy(sourceValue,value,sizeof(sourceValue));
     if(zwFields[id].kind==ZW_LAYER) {
@@ -115,7 +130,7 @@ static void zw_donor_value(void) {
         if(zwFields[field].kind==ZW_LAYER){Ps_Copy(value,layerKeys[layerPart],sizeof(value));Ps_Cat(value,":",sizeof(value));Ps_Cat(value,PortTbo_WarriorDonor(source),sizeof(value));}
         else Ps_Copy(value,PortTbo_WarriorDonor(source),sizeof(value));
         if(zwFields[field].kind==ZW_ATTACK) {char suffix[3]={':','0'+parameter,0};Ps_Cat(value,suffix,sizeof(value));}
-        else if(parameter>1 && field!=ZW_VOICE && field!=ZW_STYLE && field!=ZW_MOVES) {
+        else if((zw_head_field(field)?parameter>0:parameter>1) && field!=ZW_VOICE && field!=ZW_STYLE && field!=ZW_MOVES) {
             char suffix[32];sprintf(suffix,", costume %d",parameter);Ps_Cat(value,suffix,sizeof(value));
         }
     }
@@ -144,7 +159,11 @@ static void zw_edit_field(void) {
     case ZW_RGB:
         for(i=0;i<3;i++)rgb[i]=Ps_Len(value)==6?16*zw_hex(value[2*i])+zw_hex(value[2*i+1]):255;
         channel=0;zw_page(ZW_COLOUR);break;
-    case ZW_FORM:choice=0;parameter=1;zw_page(ZW_FORMS);break;
+    case ZW_FORM:
+        choice=0;parameter=1;formMode=0;sscanf(value,"%d,%d,",&parameter,&formMode);
+        if(formMode!=1)formMode=0;
+        if(formMode)parameter=0;else if(parameter<0 || parameter>5)parameter=1;
+        zw_page(ZW_FORMS);break;
     case ZW_NUMBER:
         parameter=100;sscanf(value,"%d",&parameter);if(parameter<50 || parameter>180)parameter=100;
         zw_page(ZW_SCALE);break;
@@ -209,6 +228,11 @@ static void zw_update(void) {
         }else if(zwFields[field].kind==ZW_ATTACK) {
             if(pressed&PADG_L1)parameter=Ps_Wrap(parameter-1,1,zw_attack_slots(field));
             if(pressed&PADG_R1)parameter=Ps_Wrap(parameter+1,1,zw_attack_slots(field));
+        }else if(zw_head_field(field)) {
+            s32 max=zw_head_costumes();
+            if(parameter>max)parameter=0;
+            if(max && (pressed&PADG_L1))parameter=Ps_Wrap(parameter-1,0,max);
+            if(max && (pressed&PADG_R1))parameter=Ps_Wrap(parameter+1,0,max);
         }
         if(pressed&PADG_TRIANGLE)zw_page(ZW_EDIT);
         else if(pressed&PADG_CROSS)zw_accept_donor();
@@ -257,8 +281,9 @@ static void zw_update(void) {
     }else if(page==ZW_FORMS) {
         Ps_Move(&choice,PortZwNative_Count()+1);
         if(side)choice=zw_page_choice(choice,PortZwNative_Count()+1,side);
-        if(pressed&PADG_L1)parameter=Ps_Wrap(parameter-1,0,5);
-        if(pressed&PADG_R1)parameter=Ps_Wrap(parameter+1,0,5);
+        if(pressed&PADG_SQUARE){formMode=!formMode;parameter=formMode?0:1;}
+        if(!formMode && (pressed&PADG_L1))parameter=Ps_Wrap(parameter-1,0,5);
+        if(!formMode && (pressed&PADG_R1))parameter=Ps_Wrap(parameter+1,0,5);
         if(pressed&PADG_TRIANGLE)zw_page(ZW_EDIT);
         else if(pressed&PADG_CROSS) {
             value[0]=0;
@@ -266,7 +291,7 @@ static void zw_update(void) {
                 char target[192],prefix[16];
                 if(choice-1==warrior){zw_info("Choose another form of your character.");return;}
                 PortZwNative_List(choice-1,(u32)target,sizeof(target),1);
-                sprintf(prefix,"%d,0,",parameter);Ps_Copy(value,prefix,sizeof(value));Ps_Cat(value,target,sizeof(value));
+                sprintf(prefix,"%d,%d,",parameter,formMode);Ps_Copy(value,prefix,sizeof(value));Ps_Cat(value,target,sizeof(value));
             }
             PortZwNative_Write(field,(u32)value);zw_page(ZW_EDIT);
         }
@@ -382,7 +407,7 @@ static void zw_draw(void) {
             else Ps_Copy(line,PortTbo_WarriorDonor(choices[i]),sizeof(line));
             zw_bar(103+(i-first)*32,line,i==choice);
         }
-        if(page==ZW_FORMS)sprintf(line,"L1/R1 transformation cost: %d",parameter);
+        if(page==ZW_FORMS)sprintf(line,"Square: %s | L1/R1 cost: %d",formMode?"Return to base":"Transform",parameter);
         else if(zwFields[field].kind==ZW_LAYER) {
             char suffix[64];Ps_Copy(line,"Layer: ",sizeof(line));Ps_Cat(line,layerKeys[layerPart],sizeof(line));
             sprintf(suffix," | L1/R1 costume: %d",parameter);Ps_Cat(line,suffix,sizeof(line));
@@ -402,6 +427,12 @@ static void zw_draw(void) {
             else if(field==ZW_AURAFROM)Ps_Copy(line,"Aura flames, body light and ki trails; Default follows Melee moves.",sizeof(line));
             else Ps_Cat(line," | Cross applies the choice, then updates the preview.",sizeof(line));
             if(zw_help(field))Ps_Copy(line,zw_help(field),sizeof(line));
+            if(zw_head_field(field)) {
+                char outfit[96];
+                if(parameter)sprintf(outfit," | L1/R1 head outfit: %d; clothing unchanged.",parameter);
+                else Ps_Copy(outfit," | L1/R1 head outfit: Match body.",sizeof(outfit));
+                Ps_Cat(line,outfit,sizeof(line));
+            }
         }
         Ps_Prompt(0,"Choose");Ps_Prompt(3,page==ZW_CHOOSE?"Page":"Adjust");Ps_Prompt(2,"Cancel");
     }else if(page==ZW_NAME_PAD) {

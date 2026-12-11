@@ -15,7 +15,7 @@ enum { MAX_WARRIORS=PORT_WARRIOR_SESSION_MAX>32?PORT_WARRIOR_SESSION_MAX:32,
 typedef struct WarriorFiles {
     char previewRoot[768];
     char folder[MAX_NAME];
-    char name[MAX_NAME],templateName[MAX_NAME],voiceName[MAX_NAME];
+    char name[MAX_NAME],templateName[MAX_NAME],voiceName[MAX_NAME],portraitName[MAX_NAME];
     char attackName[5][32];
     int auraColour,bt4Rules;
     char formFolder[4][MAX_NAME];
@@ -147,6 +147,7 @@ static int load_identity(WarriorFiles *warrior) {
                 if(!strcmp(line,"name"))out=warrior->name;
                 else if(!strcmp(line,"style"))out=warrior->templateName;
                 else if(!strcmp(line,"voice"))out=warrior->voiceName;
+                else if(!strcmp(line,"portrait") && value[0])out=warrior->portraitName;
                 else if(!strcmp(line,"body"))out=body;
                 else if(!strcmp(line,"moves"))out=moves;
                 if(out && !identity_field(out,MAX_NAME,value)) {fclose(f);return 0;}
@@ -183,6 +184,7 @@ static int load_identity(WarriorFiles *warrior) {
     }
     /* The original creator omits inherited voice/style fields on default saves. */
     if(!warrior->templateName[0])snprintf(warrior->templateName,MAX_NAME,"%s",moves[0]?moves:body);
+    if(!warrior->portraitName[0])snprintf(warrior->portraitName,MAX_NAME,"%s",body[0]?body:warrior->templateName);
     if(!warrior->voiceName[0])snprintf(warrior->voiceName,MAX_NAME,"%s",body);
     if(!mode || !warrior->name[0] || !warrior->templateName[0] || !warrior->voiceName[0])
         return failure("Warrior identity is incomplete");
@@ -390,6 +392,9 @@ int PortWarriors_UsesBT4Rules(int index) {
 }
 const char *PortWarriors_TemplateName(int index) {
     const WarriorFiles *w=lookup(index);return w?w->templateName:NULL;
+}
+const char *PortWarriors_PortraitName(int index) {
+    const WarriorFiles *w=lookup(index);return w?w->portraitName:NULL;
 }
 const char *PortWarriors_VoiceName(int index) {
     const WarriorFiles *w=lookup(index);return w?w->voiceName:NULL;

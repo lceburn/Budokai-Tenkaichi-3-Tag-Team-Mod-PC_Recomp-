@@ -21,7 +21,7 @@ extern s32 BtlCharApi_HasAuthoredCamera(s32);
 static void transition_test(s32 tick,s32 kind);
 /* Opt-in imported-form round trip, including the normal resource-change path. */
 static void warrior_transform_test(s32 tick) {
-    static s32 original,target,phase,settled,hp;
+    static s32 original,target,phase,settled,hp,requestedCost;
     BtlMgrChr *a=BtlChar_Get(0);
     BtlMgrGauge *g=BtlMember_GetActiveGauge(a);
     s32 current=BtlMember_GetActive(a)->chara;
@@ -30,8 +30,9 @@ static void warrior_transform_test(s32 tick) {
         Port_TagTestCheck(PortGame_IsCustomCharacter(original) && target!=0xFF,2800);
     }
     if(tick==60) {
+        requestedCost=PortGame_WarriorFormField(current,0,0);
         g->blast=0;
-        Port_TagTestCheck(!BtlAct_CanTransform((BtlActJChr *)a,0,1,1),2801);
+        Port_TagTestCheck(BtlAct_CanTransform((BtlActJChr *)a,0,1,1)==(requestedCost==0),2801);
         g->blast=g->blastMax;
         Port_TagTestCheck(BtlAct_CanTransform((BtlActJChr *)a,0,1,1),2802);
         Port_TagTestCheck(BtlAct_QueueTransform((BtlActJChr *)a,0),2803);
@@ -42,12 +43,14 @@ static void warrior_transform_test(s32 tick) {
     else settled=0;
     if(settled==30) {
         Port_TagTestCheck(g->health==hp,2804);
-        Port_TagTestCheck(g->blast<g->blastMax,2805);
+        Port_TagTestCheck(requestedCost?g->blast<g->blastMax:g->blast==g->blastMax,2805);
         if(phase==2) {Port_TagTestCheck(1,99);return;}
         Port_TagTestCheck(PortGame_WarriorFormTarget(current,0)==original,2806);
         g->blast=g->blastMax;
+        requestedCost=PortGame_WarriorFormField(current,0,0);
         Port_TagTestCheck(BtlAct_CanTransform((BtlActJChr *)a,0,1,1),2807);
         Port_TagTestCheck(BtlAct_QueueTransform((BtlActJChr *)a,0),2808);
+        Port_TagTestCheck(BtlAct_GetQueued(a)==(PortGame_WarriorFormField(current,0,1)==1?0xED:0xEC),2810);
         BtlAct_Request(a,BtlAct_GetQueued(a));phase=2;settled=0;
     }
     if(tick==1400)Port_TagTestCheck(0,2809);
@@ -57,6 +60,7 @@ void TagCinema_MatrixTick(s32 tick) {
     static s32 camera,paired,transformed,settled,hp,queued;
     s32 i,kind=Port_TagCinemaTest();
     BtlMgrChr *a,*b,*t;
+    if(kind==29 || kind==30) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,kind);return;}
     if(kind==28){warrior_transform_test(tick);return;}
     a=BtlChar_Get(0);b=BtlChar_Get(3);t=BtlChar_Get(2);
     if(kind==10||kind==11||kind==13) {transition_test(tick,kind);return;}

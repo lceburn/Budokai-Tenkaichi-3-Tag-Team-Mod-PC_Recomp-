@@ -65,7 +65,7 @@ static MTexRes *charSelWarriorChips[PORT_WARRIOR_SESSION_MAX];
 static MTexRes *CharSel_Chip(s32 id) {
     s32 index=PortGame_WarriorIndex(id);
     if(index>=0 && index<PORT_WARRIOR_SESSION_MAX && charSelWarriorChips[index])return charSelWarriorChips[index];
-    return (MTexRes *)MPACK_AT(gCharSel->chipPack,PortGame_TableCharacter(id)+1);
+    return (MTexRes *)MPACK_AT(gCharSel->chipPack,PortGame_ArtCharacter(id)+1);
 }
 static void CharSel_LoadWarriorChips(void) {
     s32 i;

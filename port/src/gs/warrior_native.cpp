@@ -158,14 +158,19 @@ static void preview_poll() {
     std::string path;
     if(!code && WarriorRecipe::read(p.drafts/"preview-result.txt",path)) {
         auto built=fs::u8path(path);
-        if(p.cache.size()>=16)p.cache.erase(p.cache.begin());
         p.cache.push_back({p.running,built});
         if(p.running==p.wanted && !p.saveRequested && preview_apply(built)) {p.ready=true;p.applied=p.running;}
+        if(p.cache.size()>16 && p.cache.front().first!=p.applied) {
+            WarriorNativeBuild::remove_job(library.root,p.cache.front().second.parent_path());
+            p.cache.erase(p.cache.begin());
+        }
     }else p.failed=p.running;
 }
 extern "C" void PortZwNative_PreviewStop() {
     auto &p=previewJob;p.wanted.clear();p.applied.clear();p.ready=false;
     WarriorView_Clear();Port_FileWarriorClose();PortWarriors_Preview(0);
+    for(const auto &cached:p.cache)WarriorNativeBuild::remove_job(library.root,cached.second.parent_path());
+    p.cache.clear();
 }
 extern "C" int PortZwNative_Preview(int field,uint32_t highlighted) {
     auto &p=previewJob;auto e=selected();if(!e || library.process || p.saveRequested)return 0;
@@ -205,7 +210,10 @@ extern "C" int PortZwNative_Preview(int field,uint32_t highlighted) {
             std::fprintf(stderr,"warrior native preview rejected: %s\n",library.status.c_str());
             p.failed=key;return -2;
         }
-        if(p.cache.size()>=16)p.cache.erase(p.cache.begin());
+        if(p.cache.size()>=16) {
+            WarriorNativeBuild::remove_job(library.root,p.cache.front().second.parent_path());
+            p.cache.erase(p.cache.begin());
+        }
         p.cache.push_back({key,built});p.ready=true;p.applied=key;
         std::fprintf(stderr,"warrior native stock preview: helper=none\n");return 1;
     }
@@ -226,6 +234,7 @@ extern "C" int PortZwNative_Open() {
     const std::string selectedFolder=selected()?selected()->folder:std::string();
     l.entries.clear();l.roster.clear();l.donors.clear();l.selected=-1;l.nativeResult=0;l.status.clear();
     const char *data=std::getenv("BT3_DATA");l.root=fs::u8path(data?data:"gamedata");
+    WarriorNativeBuild::cleanup_backups(l.root);
     if(WarriorNativeSources::available(l.root)) {
         std::string error;
         if(!WarriorNativeSources::catalogue(l.root,l.donors,error))l.status=error;
@@ -397,7 +406,11 @@ extern "C" int PortZwNative_Write(int field,uint32_t value) {
     const auto text=static_cast<const char *>(Port_Ptr(value));size_t n=0;while(n<=512 && text[n])n++;
     if(n>512)return 0;std::string v(text,n);
     const bool sourceChoice=zwFields[field].kind==ZW_PART || zwFields[field].kind==ZW_DONOR || zwFields[field].kind==ZW_ATTACK;
-    if(!v.empty() && (!zw_native_editable(field) || (sourceChoice && (v=="none" || v.find(", costume ")!=std::string::npos)))) {
+    const bool headChoice=field==ZW_HEADSET || field==ZW_HEAD || field==ZW_FACE || field==ZW_HAIR;
+    std::string headName,headError;int headCostume;
+    const bool unsupportedCostume=v.find(", costume ")!=std::string::npos &&
+        (!headChoice || !WarriorNativeHeadSource::parse(v,headName,headCostume,headError));
+    if(!v.empty() && (!zw_native_editable(field) || (sourceChoice && (v=="none" || unsupportedCostume)))) {
         library.status="This option is not supported by the native creator yet. Your draft was kept.";return 0;
     }
     if((field==ZW_NAME || field==ZW_TITLE) && !value_ok(v))return 0;
@@ -509,6 +522,7 @@ static int save_native_stock() {
     if(!WarriorNativeStock::generate(l.root,fresh->edited,staged,l.status,family,fresh->folder))return -1;
     Port_FileWarriorClose();
     if(!WarriorNativeBuild::publish_new_linked(l.root,staged,fresh->folder,l.enabled,links,l.status))return -1;
+    WarriorNativeBuild::remove_job(l.root,staged.parent_path());
     std::fprintf(stderr,"warrior native stock save: helper=none\n");
     PortWarriors_Reload();PortZwNative_Open();l.nativeResult=1;
     l.status="Saved in BT4 without the creator helper. Your character is ready for the next fight.";return 1;
@@ -529,6 +543,7 @@ static int save_native_stock_edits() {
     }
     if(!changed || !WarriorNativeSources::generation_available(l.root))return 0;
     std::vector<WarriorNativeBuild::FileEdit> files;
+    std::vector<fs::path> completedStages;
     for(const auto &e:l.entries) {
         if(e.original.raw==e.edited.raw && !refresh_selected(e))continue;
         auto staged=l.root/".warrior-builds"/("native-edit-"+std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()))/"Warrior";
@@ -538,9 +553,11 @@ static int save_native_stock_edits() {
             l.status="A warrior changed on disk. Reopen the creator before saving.";return -1;
         }
         if(!WarriorNativeRegenerate::plan(e.source,staged,files,l.status))return -1;
+        completedStages.push_back(staged.parent_path());
     }
     Port_FileWarriorClose();
     if(!WarriorNativeBuild::publish(l.root,files,l.status))return -1;
+    for(const auto &job:completedStages)WarriorNativeBuild::remove_job(l.root,job);
     std::fprintf(stderr,"warrior native stock edits: files=%u helper=none\n",unsigned(files.size()));
     PortWarriors_Reload();PortZwNative_Open();l.nativeResult=1;
     l.status="Saved in BT4 without the creator helper. Your characters are ready for the next fight.";return 1;
