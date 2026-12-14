@@ -4,7 +4,7 @@
 #include <assert.h>
 #include <stdio.h>
 static int defender=-1,ended;
-void BtlCharApi_GetDeflectDir(int id,EftJVec *v){defender=id;*v=(EftJVec){0,1,0,0};}
+void TagCombat_GetSuperDeflectDir(int id,void *incoming,void *output){(void)incoming;defender=id;*(EftJVec *)output=(EftJVec){0,1,0,0};}
 void Vec3_Scale(void *d,void *s,float f){EftJVec *a=d,*b=s;*a=(EftJVec){b->x*f,b->y*f,b->z*f,0};}
 void Vec3_Add(void *d,void *a,void *b){EftJVec x=*(EftJVec *)a,y=*(EftJVec *)b;*(EftJVec *)d=(EftJVec){x.x+y.x,x.y+y.y,x.z+y.z,1};}
 void Vec3_Sub(void *d,void *a,void *b){EftJVec x=*(EftJVec *)a,y=*(EftJVec *)b;*(EftJVec *)d=(EftJVec){x.x-y.x,x.y-y.y,x.z-y.z,0};}

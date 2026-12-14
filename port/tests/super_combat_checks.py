@@ -5,7 +5,7 @@ root=Path(__file__).resolve().parents[2]
 s=(root/'src/battle/btl_char_coll_b.c').read_text()
 a=s.index('s32 BtlColl_TrySuperDeflect(');b=s.index('/* Asks the fighter whether it knocks a blast away',a)
 body=s[a:b]
-act=(root/"src/battle/btl_char_action.c").read_text();a=act.index("void TagCombat_MarkSuperLaunched(");b=act.index("/* Native game state",a);body+=act[a:b]
+act=(root/"src/battle/btl_char_action.c").read_text();a=act.index("void TagCombat_BeginSuperCost(");b=act.index("/* Native game state",a);body+=act[a:b]
 prefix=r'''#include <assert.h>
 #include <stdio.h>
 #include <stddef.h>
@@ -21,10 +21,11 @@ typedef struct {int slot;} Owner;
 typedef struct {int type;Owner *owner;void *task;} BtlCollHit;
 #define BTL_HIT_TECH 1
 static BtlCollChr fighter={0,300000};
+static int cancel_enabled=1,ki_spent=0,swats=0;
 static int enabled=1,stance=0x67,flag=1,motion=0xF7,dead=0,free_state=1,back=0,supported=1,missing,spent,sounds;
 int Port_TagCinemaTest(void){return 0;}
 void Port_TagClashTrace(int a,int b,int c,int d,int e){(void)a;(void)b;(void)c;(void)d;(void)e;}
-int Port_TagOption(int id){return id==TAG_OPT_SUPER_DEFLECT && enabled;}
+int Port_TagOption(int id){return (id==TAG_OPT_SUPER_DEFLECT && enabled) || (id==TAG_OPT_SUPER_GUARD_CANCEL && cancel_enabled);}
 int TagCombat_SuperProjectileSupported(void *task){return task && supported;}
 BtlCollChr *BtlChar_FindByObjId(int id){(void)id;return missing?NULL:&fighter;}
 int BtlAct_GetCurrent(BtlCollChr *c){(void)c;return stance;}
@@ -36,6 +37,9 @@ int BtlColl_GetHitDir(BtlCollChr *c,BtlCollHit *h,void *p){(void)c;(void)h;(void
 int BtlColl_IsFacing(BtlCollChr *c,int dir){(void)c;(void)dir;return back;}
 int BtlMember_HasBlast(BtlCollChr *c,int n){return c->stocks>=n;}
 void BtlMember_SubBlast(BtlCollChr *c,int n){spent+=n;c->stocks-=n;}
+int BtlSuper_GetKiCost(BtlActChr *c,int slot){(void)c;return slot*123;}
+void BtlMember_SpendKi(BtlActChr *c,int n,int force){(void)c;assert(force==1);ki_spent+=n;}
+void BtlChar_SetFlag(BtlCollChr *c,int n){(void)c;assert(n==0x6B);swats++;}
 void BtlCharSnd_PlayCommon(BtlCollChr *c,int n){(void)c;(void)n;sounds++;}
 void BtlChar_PlayVoice(BtlCollChr *c,int n){(void)c;(void)n;}
 void BtlChar_SetFxBit(BtlCollChr *c,int n){(void)c;(void)n;}
@@ -80,7 +84,21 @@ main=r'''int main(void){
  h.type=0;assert(!BtlColl_TrySuperDeflect(0,&h));h.type=1;
  h.task=NULL;assert(!BtlColl_TrySuperDeflect(0,&h));
  assert(!BtlColl_TrySuperDeflect(0,NULL));h.owner=NULL;assert(!BtlColl_TrySuperDeflect(0,&h));
- assert(fighter.stocks==300000 && spent==300000 && sounds==3);
+ assert(fighter.stocks==300000 && spent==300000 && sounds==3 && swats==3);
+ for(a=0x106;a<=0x114;a++) {
+  int slot=(a-0x106)%3+2;fighter.act.current=a;
+  fighter.work[0]=fighter.work[5]=ki_spent=0;
+  TagCombat_BeginSuperCost(&fighter,slot);
+  if(TagCombat_IsRangedBlast2(a)) {
+   assert(!ki_spent && fighter.work[5]==slot*123 && (fighter.work[0]&TAG_SUPER_COST_PENDING));
+   TagCombat_MarkSuperLaunched(0,slot==2?3:2);assert(!ki_spent);
+   TagCombat_MarkSuperLaunched(0,slot);assert(ki_spent==slot*123 && !fighter.work[5]);
+   TagCombat_MarkSuperLaunched(0,slot);assert(ki_spent==slot*123);
+  } else assert(ki_spent==slot*123 && !(fighter.work[0]&TAG_SUPER_COST_PENDING));
+  fighter.work[0]=fighter.work[5]=ki_spent=0;cancel_enabled=0;
+  TagCombat_BeginSuperCost(&fighter,slot);assert(ki_spent==slot*123);
+  TagCombat_MarkSuperLaunched(0,slot);assert(ki_spent==slot*123);cancel_enabled=1;
+ }
  puts("PASS super startup/launch policy, option ownership, exact successful stock cost and rejected contact cases");
 }
 '''

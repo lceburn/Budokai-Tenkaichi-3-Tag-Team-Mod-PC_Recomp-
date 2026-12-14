@@ -1256,6 +1256,9 @@ s32 BtlColl_TrySuperDeflect(s32 objId, BtlCollHit *hit) {
        BtlColl_IsFacing(chr,BtlColl_GetHitDir(chr,hit,NULL)) ||
        !BtlMember_HasBlast(chr,100000))return 0;
     BtlMember_SubBlast(chr,100000);
+    /* Use the native successful-ki-deflection reaction: it enters the swat
+       animation through normal action priority, including forced damage/KO. */
+    BtlChar_SetFlag(chr,0x6B);
     BtlCharSnd_PlayCommon(chr,0x14);
     BtlChar_PlayVoice(chr,0xB);
     BtlChar_SetFxBit(chr,0x2E);

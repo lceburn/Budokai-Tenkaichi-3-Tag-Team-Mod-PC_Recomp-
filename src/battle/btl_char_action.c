@@ -1166,11 +1166,33 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
  */
 /* The effect timeline owns the actual FIRE event. Do not read its previous
    frame's global event word when entering a new quick/repeated technique. */
+void TagCombat_BeginSuperCost(void *fighter,int slot) {
+    extern s32 BtlSuper_GetKiCost(BtlActChr *,s32);
+    BtlActChr *chr=fighter;
+    s32 cost=BtlSuper_GetKiCost(chr,slot);
+    if(Port_TagOption(TAG_OPT_SUPER_GUARD_CANCEL) &&
+       TagCombat_IsRangedBlast2(chr->act.current) &&
+       (chr->act.current-0x106)%3+2==slot) {
+        /* work[5] is unused by these five ranged handlers. Capture the native
+           cost now, including abilities, and pay it only at the FIRE event.
+           Leaving before FIRE clears the pending cost with normal action work. */
+        chr->work[5]=cost;
+        chr->work[0]|=TAG_SUPER_COST_PENDING;
+    } else BtlMember_SpendKi(chr,cost,1);
+}
+
 void TagCombat_MarkSuperLaunched(int objId,int slot) {
     extern BtlActChr *BtlChar_FindByObjId(s32);
     BtlActChr *chr=BtlChar_FindByObjId(objId);
     if(chr && TagCombat_IsRangedBlast2(chr->act.current) &&
-       (chr->act.current-0x106)%3+2==slot)chr->work[0]|=TAG_SUPER_LAUNCHED;
+       (chr->act.current-0x106)%3+2==slot) {
+        chr->work[0]|=TAG_SUPER_LAUNCHED;
+        if(chr->work[0]&TAG_SUPER_COST_PENDING) {
+            chr->work[0]&=~TAG_SUPER_COST_PENDING;
+            BtlMember_SpendKi(chr,chr->work[5],1);
+            chr->work[5]=0;
+        }
+    }
 }
 
 /* Native game state, included in rollback snapshots. Queue the burst when the

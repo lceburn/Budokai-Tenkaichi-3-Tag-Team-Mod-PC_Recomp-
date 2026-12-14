@@ -1,5 +1,6 @@
 #include "common.h"
 #include "battle/btl_capi_a.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * Fighter interface, first part: 0x204E78..0x207020. 81 accessors keyed by battle object id (a few by roster
@@ -1042,6 +1043,30 @@ void BtlCharApi_GetDeflectDir(s32 objId, Vec4 *out) {
         break;
     }
     Vec4_Copy(out, &v);
+}
+
+/* Blast 2 swats turn 75..105 degrees left or right from the incoming flight,
+   with a small upward lift. Preserve the ordinary response's two simulation
+   RNG draws; neither the camera nor presentation timing chooses the result. */
+void TagCombat_GetSuperDeflectDir(s32 objId,void *incoming,void *output) {
+    Vec4 v=*(Vec4 *)incoming,*out=output;
+    BtlCapiChr *chr=BtlChar_FindByObjId(objId);
+    f32 length,roll,lift,side,angle,c,s;
+    if(!chr) {Vec4_SetZero(out);return;}
+    length=sqrtf(v.x*v.x+v.z*v.z);
+    if(length<0.0001f) {
+        v.x=Mathf_Sin(BtlChar_GetPos(chr)->rot.y);
+        v.z=Mathf_Cos(BtlChar_GetPos(chr)->rot.y);
+    } else {v.x/=length;v.z/=length;}
+    roll=BtlChar_RandF();lift=BtlChar_RandF();
+    side=roll<0.5f?-1.0f:1.0f;
+    angle=1.30899694f+0.52359878f*(roll<0.5f?roll*2:(roll-0.5f)*2);
+    c=Mathf_Cos(angle);s=Mathf_Sin(angle)*side;
+    out->x=v.x*c+v.z*s;
+    out->y=0.1f+lift*0.25f;
+    out->z=v.z*c-v.x*s;
+    out->w=0;
+    Vec3_Normalize(out,out);
 }
 
 /* Fighter flag 5: locked on to the opponent. */

@@ -112,8 +112,8 @@
  X(KEEP_NONULT_CAMERA,"tag_keep_nonult_camera","Global shared camera override",2,0,1,1,0,"Everyone keeps their own view for non-ultimate attacks, grabs, clashes and transformations in every battle mode. Ultimate cameras keep their existing settings.") \
  X(CHARGE_GUARD_CANCEL,"tag_charge_guard_cancel","Guard Cancels Charged Attacks",1,0,1,1,0,"Press guard while charging melee or ordinary ki blasts to cancel into guard, including supported dash and super-dash charges. Released attacks, supers and ultimates cannot be cancelled.") \
  X(TRANSFORM_BURST,"tag_transform_burst","Transformation Knockback",1,0,1,1,0,"Add the full-power knockback bubble when powering up through a transformation. Power-downs and defusion are excluded. The normal L2 full-power burst is unchanged.") \
- X(SUPER_GUARD_CANCEL,"tag_super_guard_cancel","Guard Cancels Blast 2 Startup",1,0,1,1,0,"Press guard during beam or ball Blast 2 startup to cancel. Once launched, the attack cannot be cancelled. Rush supers and ultimates are excluded. Spent ki is not refunded.") \
- X(SUPER_DEFLECT,"tag_super_deflect","Deflect Blast 2 Beams and Balls",1,0,1,1,0,"Use the guard plus ki-blast defensive stance to deflect a Blast 2 beam or ball. Costs one blast stock on successful contact. Rush supers and ultimates are excluded.")
+ X(SUPER_GUARD_CANCEL,"tag_super_guard_cancel","Guard Cancels Blast 2 Startup",1,0,1,1,0,"Guard cancels beam/ball Blast 2 startup. Ki is spent only at firing. No cancel after launch. Rush supers and ultimates excluded.") \
+ X(SUPER_DEFLECT,"tag_super_deflect","Deflect Blast 2 Beams and Balls",1,0,1,1,0,"Guard + Triangle/Y swats Blast 2 beams/balls sideways at varied angles. Costs one blast stock per success. Rush supers and ultimates excluded.")
 #define TAG_OPTION_ENUM(id,key,label,group,min,max,step,def,help) TAG_OPT_##id,
 enum {
     TAG_OPTION_LIST(TAG_OPTION_ENUM)

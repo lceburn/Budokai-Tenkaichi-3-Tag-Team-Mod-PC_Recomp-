@@ -7,6 +7,7 @@
    action entry cleanup and rollback handle it without a second state store. */
 #define TAG_SUPER_LAUNCHED 0x10000000
 #define TAG_SUPER_DEFLECTED 0x20000000
+#define TAG_SUPER_COST_PENDING 0x08000000
 static inline int TagCombat_IsRangedBlast2(int action) {
     /* 115..11A are combo energy finishers, never selected as a Blast 2. */
     return action>=0x106 && action<=0x114 && (action-0x106)%3!=2;
@@ -23,6 +24,8 @@ static inline int TagCombat_CanCancelSuper(int action,int motion,int launched) {
 }
 int TagCombat_SuperProjectileSupported(void *task);
 void TagCombat_MarkSuperLaunched(int objId,int slot);
+void TagCombat_BeginSuperCost(void *fighter,int slot);
+void TagCombat_GetSuperDeflectDir(int objId,void *incoming,void *output);
 
 /* Explicit wind-up/hold windows. Release animations, rush techniques and
    fully charged strikes are deliberately absent. Native action/motion IDs. */

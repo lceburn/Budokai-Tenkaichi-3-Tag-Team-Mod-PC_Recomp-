@@ -484,10 +484,9 @@ void EftBlastObj_PostUpdate(EftOTask *task) {
     EftBlastObj *w = task->work;
 
     if(task->flags&0x40) {
-        extern void BtlCharApi_GetDeflectDir(s32,EftOVec *);
         s32 defender=BtlEffect_TakeDeflector(task,-1);
         if(defender>=0 && !(w->flags&TAG_SUPER_DEFLECTED)) {
-            BtlCharApi_GetDeflectDir(defender,&w->dir);
+            TagCombat_GetSuperDeflectDir(defender,&w->dir,&w->dir);
             Vec3_Scale(&w->pose.vel,&w->dir,w->speed>1?w->speed:10);
             Vec4_Copy(&w->pose.pos,&task->pos);
             Vec4_Copy(&w->pose.prev,&task->pos);

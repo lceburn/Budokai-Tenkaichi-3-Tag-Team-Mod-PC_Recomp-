@@ -1479,10 +1479,9 @@ void EftBlast_PostUpdate(EftJTask *task) {
     EftJSrc *src = w->src;
 
     if(task->unk4&0x40) {
-        extern void BtlCharApi_GetDeflectDir(s32,EftJVec *);
         s32 defender=BtlEffect_TakeDeflector(task,-1);
         if(defender>=0 && !(w->flags&TAG_SUPER_DEFLECTED)) {
-            BtlCharApi_GetDeflectDir(defender,&w->dir);
+            TagCombat_GetSuperDeflectDir(defender,&w->dir,&w->dir);
             Vec3_Scale(&w->vel,&w->dir,w->speed>1?w->speed:10);
             w->head=w->tail=w->origin=w->muzzle=*(EftJVec *)&task->pos;
             w->flags|=TAG_SUPER_DEFLECTED;

@@ -181,7 +181,7 @@ static void transform_test(s32 tick) {
 }
 static void super_test(s32 tick,s32 enabled) {
     static const s32 actions[]={0x106,0x107,0x109,0x10A,0x10C,0x10D,0x10F,0x110,0x112,0x113};
-    static s32 hp,stocks,lastStocks,deflectTick,stockSpends,finished;
+    static s32 hp,stocks,lastStocks,deflectTick,stockSpends,finished,swatSeen;
     BtlMgrChr *a=BtlChar_Get(0),*b=BtlChar_Get(1);
     BtlActChr *act=(BtlActChr *)a;
     BtlInputChr *in=(BtlInputChr *)a,*def=(BtlInputChr *)b;
@@ -205,17 +205,33 @@ static void super_test(s32 tick,s32 enabled) {
         s32 action=actions[n],base=0x105+((action-0x106)%3)*0x22;
         BtlMember_GetActiveGauge(a)->health=500000;
         if(step==0 || step==5 || step==10 || step==15) {
+            s32 startKi,cost,paidKi;
+            extern s32 BtlSuper_GetKiCost(BtlActChr *,s32);
             Port_TagOptionSet(TAG_OPT_CHARGE_GUARD_CANCEL,step==0);
             Port_TagOptionSet(TAG_OPT_SUPER_GUARD_CANCEL,step!=0);
             BtlMember_GetActiveGauge(a)->ki=BtlMember_GetActiveGauge(a)->kiMax;
             in->input.cmdPressed=in->input.cmdHeld=in->input.held=0;
             BtlAct_ClearQueue(act);BtlChar_SetHeldFlag(a,0xE);
             BtlAct_Request(act,0xB);BtlAct_Update(act);
+            startKi=BtlMember_GetActiveGauge(a)->ki;
+            cost=BtlSuper_GetKiCost(act,(action-0x106)%3+2);
             BtlAct_Request(act,action);BtlAct_Update(act);
+            Port_TagTestCheck(Port_TagOption(TAG_OPT_SUPER_GUARD_CANCEL)?
+                BtlMember_GetActiveGauge(a)->ki==startKi && !!(act->work[0]&TAG_SUPER_COST_PENDING):
+                !(act->work[0]&TAG_SUPER_COST_PENDING),3600+n*4+step/5);
             BtlAnim_Play(a,base+(step==10?1:step==15?2:0),0);
             if(step==15) {
                 act->act.request=-1;BtlAct_Update(act);
                 Port_TagTestCheck(!!(act->work[0]&TAG_SUPER_LAUNCHED),3440+n);
+                /* The authored effect FIRE event pays once, even if it repeats. */
+                paidKi=BtlMember_GetActiveGauge(a)->ki;
+                TagCombat_MarkSuperLaunched(a->objId,(action-0x106)%3+2);
+                Port_TagTestCheck(BtlMember_GetActiveGauge(a)->ki==
+                    (Port_TagOption(TAG_OPT_SUPER_GUARD_CANCEL)?paidKi-cost:paidKi),3650+n);
+                paidKi=BtlMember_GetActiveGauge(a)->ki;
+                TagCombat_MarkSuperLaunched(a->objId,(action-0x106)%3+2);
+                Port_TagTestCheck(BtlMember_GetActiveGauge(a)->ki==paidKi &&
+                    !(act->work[0]&TAG_SUPER_COST_PENDING),3670+n);
                 /* Returning a repeat to its startup cannot reopen cancellation. */
                 BtlAnim_Play(a,base,0);
             }
@@ -224,6 +240,9 @@ static void super_test(s32 tick,s32 enabled) {
             BtlAct_Update(act);
             Port_TagTestCheck((act->act.current==0x38 || act->act.current==0x3A)==
                              (Port_TagOption(TAG_OPT_SUPER_GUARD_CANCEL) && step!=15),3300+n*4+step/5);
+            if(Port_TagOption(TAG_OPT_SUPER_GUARD_CANCEL) && step!=15)
+                Port_TagTestCheck(BtlMember_GetActiveGauge(a)->ki==startKi &&
+                    !(act->work[0]&TAG_SUPER_COST_PENDING),3700+n*4+step/5);
         }
         return;
     }
@@ -250,7 +269,7 @@ static void super_test(s32 tick,s32 enabled) {
         Port_TagTestCheck(TagTeam_IsEnemy(0,1),3499);
         hp=BtlMember_GetActiveGauge(b)->health;
         lastStocks=stocks=BtlMember_GetActiveGauge(b)->blast=300000;
-        deflectTick=stockSpends=0;
+        deflectTick=stockSpends=swatSeen=0;
     }
     if(tick>=351 && tick<360) {
         s32 i;
@@ -263,6 +282,7 @@ static void super_test(s32 tick,s32 enabled) {
     }
     if(tick>=351 && tick<520) {
         s32 current=BtlMember_GetActiveGauge(b)->blast;
+        if(BtlAnim_GetId(b)==0xF9 || BtlAnim_GetId(b)==0xFA)swatSeen++;
         if(lastStocks-current>=90000) {
             stockSpends++;
             if(!deflectTick) {
@@ -297,6 +317,7 @@ static void super_test(s32 tick,s32 enabled) {
                 if(enabled) {
                     Port_TagTestCheck(BtlMember_GetActiveGauge(b)->health==hp,3502);
                     Port_TagTestCheck(stockSpends==1,3503);
+                    Port_TagTestCheck(swatSeen>0,3580);
                 } else Port_TagTestCheck(stockSpends==0 && BtlMember_GetActiveGauge(b)->blast>=stocks,3552);
                 Port_TagTestCheck(1,99);finished=1;
             }
@@ -309,7 +330,7 @@ static void super_test(s32 tick,s32 enabled) {
         Port_TagClashTrace(tick,3507,a->action,b->action,BtlMember_GetActiveGauge(b)->health);
         hp=BtlMember_GetActiveGauge(b)->health=100000;
         lastStocks=stocks=BtlMember_GetActiveGauge(b)->blast=300000;
-        deflectTick=stockSpends=0;
+        deflectTick=stockSpends=swatSeen=0;
         in->input.cmdHeld=in->input.cmdPressed=in->input.held=0;
         BtlAct_Request(act,BtlAct_GetTechniqueAction((BtlActJChr *)a,2));
     }

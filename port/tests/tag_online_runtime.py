@@ -203,7 +203,8 @@ def note():
         seen[name]=len(lines)
 expected={1:['PASS 105'],2:['PASS 206'],3:['PASS check=99'],4:['PASS check=99'],6:['PASS check=99'],7:['PASS check=99'],8:['PASS 801','PASS 802','PASS 803'],10:['PASS 2510'],12:['PASS 2512'],13:['PASS check=99']}
 super_common=list(range(3300,3340))+list(range(3440,3450))+[3560,3496,3497,3498,3499]
-expected[16]=['PASS check='+str(n) for n in super_common+[3500,3501,3502,3503,99]]
+super_common+=list(range(3600,3640))+list(range(3650,3660))+list(range(3670,3680))
+expected[16]=['PASS check='+str(n) for n in super_common+[3700+n*4+s for n in range(10) for s in (0,1,2)]+[3500,3501,3502,3503,3580,99]]
 expected[17]=['PASS check='+str(n) for n in super_common+[3550,3551,3552,99]]
 if a.party and a.rounds:expected[9]=['PASS 2500','PASS 2501']
 

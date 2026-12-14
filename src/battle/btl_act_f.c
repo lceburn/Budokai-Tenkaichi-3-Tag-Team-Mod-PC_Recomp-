@@ -1,5 +1,6 @@
 #include "common.h"
 #include "battle/btl_act_f.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * Blast 2 / Ultimate Blast actions: 0x1F5460..0x1FC2B0, in two parts (to 0x1F8C00, and from there the rush
@@ -593,7 +594,7 @@ void BtlAct_SuperBeamHandler(BtlSuperChr *chr, s32 phase) {
         BtlSuper_SetStartFx(chr, cls);
         BtlSuper_SetClassFlag(chr, cls, 0);
         BtlSuper_RequestCut(chr, cls);
-        BtlMember_SpendKi(chr, BtlSuper_GetKiCost(chr, cls), 1);
+        TagCombat_BeginSuperCost(chr, cls);
         BtlChar_ResetLook(chr);
         if ((flagsB & 0x2000) && BtlMember_GetActiveGauge(chr)->variant == 0
 #ifdef PORT
@@ -758,7 +759,7 @@ void BtlAct_SuperWarpBeamHandler(BtlSuperChr *chr, s32 phase) {
         BtlSuper_SetStartFx(chr, cls);
         BtlSuper_SetClassFlag(chr, cls, 0);
         BtlSuper_RequestCut(chr, cls);
-        BtlMember_SpendKi(chr, BtlSuper_GetKiCost(chr, cls), 1);
+        TagCombat_BeginSuperCost(chr, cls);
         BtlChar_ResetLook(chr);
     }
     if (phase == 1) {
@@ -943,7 +944,7 @@ void BtlAct_SuperLongBeamHandler(BtlSuperChr *chr, s32 phase) {
         BtlSuper_SetStartFx(chr, cls);
         BtlSuper_SetClassFlag(chr, cls, 0);
         BtlSuper_RequestCut(chr, cls);
-        BtlMember_SpendKi(chr, BtlSuper_GetKiCost(chr, cls), 1);
+        TagCombat_BeginSuperCost(chr, cls);
         BtlChar_ResetLook(chr);
     }
     if (phase == 1) {
@@ -1078,7 +1079,7 @@ void BtlAct_SuperChargeHandler(BtlSuperChr *chr, s32 phase) {
         BtlSuper_PlayStartSound(chr, cls, 0);
         BtlSuper_SetStartFx(chr, cls);
         BtlSuper_SetClassFlag(chr, cls, 0);
-        BtlMember_SpendKi(chr, BtlSuper_GetKiCost(chr, cls), 1);
+        TagCombat_BeginSuperCost(chr, cls);
     }
     if (phase == 1) {
         BtlSuperObj *obj = BtlChar_GetObj(chr);
@@ -1245,7 +1246,7 @@ void BtlAct_SuperRepeatHandler(BtlSuperChr *chr, s32 phase) {
         BtlSuper_SetStartFx(chr, cls);
         BtlSuper_SetClassFlag(chr, cls, 0);
         BtlSuper_RequestCut(chr, cls);
-        BtlMember_SpendKi(chr, BtlSuper_GetKiCost(chr, cls), 1);
+        TagCombat_BeginSuperCost(chr, cls);
         BtlChar_ResetLook(chr);
     }
     if (phase == 1) {
