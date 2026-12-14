@@ -1,6 +1,29 @@
 #ifndef TAG_COMBAT_OPTIONS_H
 #define TAG_COMBAT_OPTIONS_H
 
+/* Ranged technique handler triples; the third member is always Ultimate.
+   A firing motion latches the launch bit even if a repeat handler returns to
+   its charge loop. The bit belongs to the native per-action work, so both
+   action entry cleanup and rollback handle it without a second state store. */
+#define TAG_SUPER_LAUNCHED 0x10000000
+#define TAG_SUPER_DEFLECTED 0x20000000
+static inline int TagCombat_IsRangedBlast2(int action) {
+    /* 115..11A are combo energy finishers, never selected as a Blast 2. */
+    return action>=0x106 && action<=0x114 && (action-0x106)%3!=2;
+}
+static inline int TagCombat_SuperMotionStage(int action,int motion) {
+    int base;
+    if(!TagCombat_IsRangedBlast2(action))return -1;
+    base=0x105+((action-0x106)%3)*0x22;
+    return motion>=base && motion<base+21?(motion-base)%7:-1;
+}
+static inline int TagCombat_CanCancelSuper(int action,int motion,int launched) {
+    int stage=TagCombat_SuperMotionStage(action,motion);
+    return !launched && (stage==0 || stage==1);
+}
+int TagCombat_SuperProjectileSupported(void *task);
+void TagCombat_MarkSuperLaunched(int objId,int slot);
+
 /* Explicit wind-up/hold windows. Release animations, rush techniques and
    fully charged strikes are deliberately absent. Native action/motion IDs. */
 static inline int TagCombat_CanGuardCancel(int action,int motion) {

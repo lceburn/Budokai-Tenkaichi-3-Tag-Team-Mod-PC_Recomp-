@@ -2,6 +2,18 @@
 #include "common.h"
 #include "battle/eft_det_a.h"
 #include "battle/btl_effect_owner.h"
+#include "battle/eft_ae.h"
+#include "battle/tag_combat_options.h"
+
+/* Identify the actual moving projectile, not just its shooter's current
+   action. A rush may contain an energy hit; those tasks are not admitted. */
+int TagCombat_SuperProjectileSupported(void *ptr) {
+    BtlTask *task=ptr;
+    extern void EftBlast_Update(void *),EftBlastObj_Update(void *);
+    return task && task->cls && task->work && !(task->bits&1) &&
+        ((void *)task->cls->update==(void *)EftBlast_Update ||
+         (void *)task->cls->update==(void *)EftBlastObj_Update);
+}
 
 /*
  * 0x1AE2A8..0x1B16F0: effect texture tail, volley aim, fighter-against-fighter volumes, the hit detection over
@@ -1013,7 +1025,8 @@ void EftDet_FighterPass(void) {
                     if (BtlColl_TryDodge(target, rec)) {
                         continue;
                     }
-                    if (BtlColl_TryDeflect(target, rec)) {
+                    { extern s32 BtlColl_TrySuperDeflect(s32,void *);
+                    if (BtlColl_TrySuperDeflect(target,rec) || BtlColl_TryDeflect(target, rec)) {
 #ifdef PORT
                         BtlEffect_RecordDeflector(rec->task,BattleSide_GetObjId(target));
 #endif
@@ -1029,6 +1042,7 @@ void EftDet_FighterPass(void) {
                         EftDet_HitFighterMulti(rec, target, i);
                     } else {
                         EftDet_HitFighter(rec, target, i);
+                    }
                     }
                 }
             }

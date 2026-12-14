@@ -179,7 +179,147 @@ static void transform_test(s32 tick) {
     }
     if(tick==1400)Port_TagTestCheck(0,3109);
 }
+static void super_test(s32 tick,s32 enabled) {
+    static const s32 actions[]={0x106,0x107,0x109,0x10A,0x10C,0x10D,0x10F,0x110,0x112,0x113};
+    static s32 hp,stocks,lastStocks,deflectTick,stockSpends,finished;
+    BtlMgrChr *a=BtlChar_Get(0),*b=BtlChar_Get(1);
+    BtlActChr *act=(BtlActChr *)a;
+    BtlInputChr *in=(BtlInputChr *)a,*def=(BtlInputChr *)b;
+    s32 n=(tick-30)/20,step=(tick-30)%20;
+    if(tick<30)return;
+    if(tick==30)finished=0;
+    if(finished)return;
+    if(tick==30) {
+        s32 i;
+        extern s32 TagNet_Active(void);
+        if(TagNet_Active())Port_TagTestCheck(Port_TagOption(TAG_OPT_SUPER_GUARD_CANCEL)==enabled &&
+                                           Port_TagOption(TAG_OPT_SUPER_DEFLECT)==enabled,3560);
+        /* Repeat handlers spend health. Keep unrelated fighters outside the
+           directed dispatcher matrix so a stray hit/KO cannot mask a cancel. */
+        for(i=1;i<TagTeam_Count();i++) {
+            Vec4 p={800.0f+i*100,300,800,1},r={0,0,0,0};
+            BtlChar_Place(BtlChar_Get(i),&p,&r,BtlStage_FindZoneNear(-1,&p));
+        }
+    }
+    if(n<10) {
+        s32 action=actions[n],base=0x105+((action-0x106)%3)*0x22;
+        BtlMember_GetActiveGauge(a)->health=500000;
+        if(step==0 || step==5 || step==10 || step==15) {
+            Port_TagOptionSet(TAG_OPT_CHARGE_GUARD_CANCEL,step==0);
+            Port_TagOptionSet(TAG_OPT_SUPER_GUARD_CANCEL,step!=0);
+            BtlMember_GetActiveGauge(a)->ki=BtlMember_GetActiveGauge(a)->kiMax;
+            in->input.cmdPressed=in->input.cmdHeld=in->input.held=0;
+            BtlAct_ClearQueue(act);BtlChar_SetHeldFlag(a,0xE);
+            BtlAct_Request(act,0xB);BtlAct_Update(act);
+            BtlAct_Request(act,action);BtlAct_Update(act);
+            BtlAnim_Play(a,base+(step==10?1:step==15?2:0),0);
+            if(step==15) {
+                act->act.request=-1;BtlAct_Update(act);
+                Port_TagTestCheck(!!(act->work[0]&TAG_SUPER_LAUNCHED),3440+n);
+                /* Returning a repeat to its startup cannot reopen cancellation. */
+                BtlAnim_Play(a,base,0);
+            }
+            act->act.request=-1;
+            in->input.cmdHeld=BTLC_GUARD_H;in->input.held=BTLB_GUARD;
+            BtlAct_Update(act);
+            Port_TagTestCheck((act->act.current==0x38 || act->act.current==0x3A)==
+                             (Port_TagOption(TAG_OPT_SUPER_GUARD_CANCEL) && step!=15),3300+n*4+step/5);
+        }
+        return;
+    }
+    if(tick==350) {
+        s32 i;
+        Port_TagOptionSet(TAG_OPT_SUPER_DEFLECT,enabled);
+        Port_TagOptionSet(TAG_OPT_CINEMATIC_PAUSE,2);
+        Port_TagOptionSet(TAG_OPT_KEEP_NONULT_CAMERA,1);
+        for(i=0;i<TagTeam_Count();i++) {
+            extern void BtlScene_ResetCharacter(s32);
+            BtlMgrChr *c=BtlChar_Get(i);
+            Vec4 p={i==0 || i==1?0:500.0f,0,i==1?75.0f:0,1},r={0,i==1?3.14159265f:0,0,0};
+            StgGroundHit floor;
+            /* Remove projectiles emitted by earlier dispatcher cases, using
+               the same owner-reset path as native character changes. */
+            BtlScene_ResetCharacter(c->objId);
+            p.y=BtlStage_GetTop()+1;BtlStage_ProbeGround(-1,&p,&floor);p.y=floor.y;
+            BtlAct_ClearQueue((BtlActChr *)c);BtlAct_Request((BtlActChr *)c,0xB);
+            BtlChar_Place(c,&p,&r,BtlStage_FindZoneNear(-1,&p));
+            BtlMember_GetActiveGauge(c)->health=100000;
+            BtlMember_GetActiveGauge(c)->ki=BtlMember_GetActiveGauge(c)->kiMax;
+            c->freeze=c->freezeNext=0;
+        }
+        Port_TagTestCheck(TagTeam_IsEnemy(0,1),3499);
+        hp=BtlMember_GetActiveGauge(b)->health;
+        lastStocks=stocks=BtlMember_GetActiveGauge(b)->blast=300000;
+        deflectTick=stockSpends=0;
+    }
+    if(tick>=351 && tick<360) {
+        s32 i;
+        in->input.cmdHeld=in->input.cmdPressed=in->input.held=0;
+        if(a->action!=0xB)BtlAct_Request(act,0xB);
+        /* A prior technique can still own camera priority until the next
+           update. Never spin waiting for an action-dependent target switch. */
+        for(i=0;i<TagTeam_Count() && TagTeam_Target(0)!=1;i++)TagTeam_CycleTarget(0);
+        for(i=0;i<TagTeam_Count() && TagTeam_Target(1)!=0;i++)TagTeam_CycleTarget(1);
+    }
+    if(tick>=351 && tick<520) {
+        s32 current=BtlMember_GetActiveGauge(b)->blast;
+        if(lastStocks-current>=90000) {
+            stockSpends++;
+            if(!deflectTick) {
+                deflectTick=tick;
+                Port_TagClashTrace(tick,3504,b->action,BtlMember_GetActiveGauge(b)->health,current);
+                Port_TagTestCheck(BtlMember_GetActiveGauge(b)->health==hp,3500);
+                Port_TagTestCheck(lastStocks-current<=100000,3501);
+            }
+        }
+        lastStocks=current;
+        if(!enabled && !deflectTick && BtlMember_GetActiveGauge(b)->health<hp) {
+            deflectTick=tick;
+            Port_TagTestCheck(stockSpends==0,3550);
+            Port_TagTestCheck(current>=stocks,3551);
+        }
+        def->input.cmdHeld=BTLC_GUARD_H;def->input.held=BTLB_GUARD;def->input.pressed=0;
+        if(tick<356 && b->action!=0x38)BtlAct_Request((BtlActChr *)b,0x38);
+        if(tick==356) {
+            def->input.held|=BTLB_BLAST|BTLB_BLAST2;
+            def->input.pressed=BTLB_BLAST|BTLB_BLAST2;
+            Port_TagTestCheck(BtlDecide_Attack((BtlActChr *)b,0x400)>0 &&
+                             BtlAct_GetQueued((BtlActChr *)b)==0x67,3496);
+            BtlAct_Request((BtlActChr *)b,0x67);
+        }
+        if(tick==357)Port_TagTestCheck(b->action==0x67 && BtlAnim_GetId(b)==0xF7,3497);
+        if(deflectTick) {
+            /* Keep subsequent AI melee outside this projectile-contact test.
+               The redirected effect must finish even after its caster leaves. */
+            in->input.cmdHeld=BTLC_GUARD_H;in->input.cmdPressed=0;in->input.held=BTLB_GUARD;
+            if(a->action!=0x38)BtlAct_Request(act,0x38);
+            if(tick>=deflectTick+20) {
+                if(enabled) {
+                    Port_TagTestCheck(BtlMember_GetActiveGauge(b)->health==hp,3502);
+                    Port_TagTestCheck(stockSpends==1,3503);
+                } else Port_TagTestCheck(stockSpends==0 && BtlMember_GetActiveGauge(b)->blast>=stocks,3552);
+                Port_TagTestCheck(1,99);finished=1;
+            }
+        }
+    }
+    if(tick==360) {
+        Port_TagTestCheck(TagTeam_Target(0)==1,3498);
+        /* The projectile experiment begins AFTER the preceding tests have
+           left their actions and both actors have entered their guard poses. */
+        Port_TagClashTrace(tick,3507,a->action,b->action,BtlMember_GetActiveGauge(b)->health);
+        hp=BtlMember_GetActiveGauge(b)->health=100000;
+        lastStocks=stocks=BtlMember_GetActiveGauge(b)->blast=300000;
+        deflectTick=stockSpends=0;
+        in->input.cmdHeld=in->input.cmdPressed=in->input.held=0;
+        BtlAct_Request(act,BtlAct_GetTechniqueAction((BtlActJChr *)a,2));
+    }
+    if(tick==520) {
+        Port_TagClashTrace(tick,a->action,b->action,BtlMember_GetActiveGauge(b)->health,BtlMember_GetActiveGauge(b)->blast);
+        Port_TagTestCheck(0,3505); /* No successful contact reached the fixture. */
+    }
+}
 void TagCombat_TestTick(s32 tick,s32 kind) {
     if(kind==29)guard_test(tick);
+    else if(kind==31 || kind==32)super_test(tick,kind==31);
     else transform_test(tick);
 }

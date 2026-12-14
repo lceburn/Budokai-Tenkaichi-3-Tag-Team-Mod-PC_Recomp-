@@ -244,6 +244,10 @@ s32 EftHit_CanHit(EftHitRec *rec, s32 mode) {
         return 0;
     }
     flags = rec->task->flags;
+    /* A paid super deflection has already consumed this projectile. Multiple
+       records from the same task must not charge again or damage another
+       fighter before its post-update turns the visual away. */
+    if(rec->type==EFT_HIT_TECH && (flags&EFT_TASK_DEFLECTED))return 0;
     if (rec->type == EFT_HIT_BLAST) {
         if (mode == 0) {
             if (rec->flags & EFT_HIT_FLAG_ALWAYS) {

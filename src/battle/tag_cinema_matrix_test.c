@@ -60,7 +60,7 @@ void TagCinema_MatrixTick(s32 tick) {
     static s32 camera,paired,transformed,settled,hp,queued;
     s32 i,kind=Port_TagCinemaTest();
     BtlMgrChr *a,*b,*t;
-    if(kind==29 || kind==30) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,kind);return;}
+    if(kind>=29 && kind<=32) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,kind);return;}
     if(kind==28){warrior_transform_test(tick);return;}
     a=BtlChar_Get(0);b=BtlChar_Get(3);t=BtlChar_Get(2);
     if(kind==10||kind==11||kind==13) {transition_test(tick,kind);return;}

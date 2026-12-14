@@ -50,7 +50,8 @@ typedef struct BtlCollHit {
     /* 0x50 */ s32 flags;      /* bit 0x10: second variant of a rush hit (other reaction table, sound and a push) */
     /* 0x54 */ s32 unk54;      /* non-zero: direction taken from the hit position instead of vel; 1: cannot be
                                   deflected, reflected or absorbed */
-    /* 0x58 */ u8 unk58[0xC];
+    /* 0x58 */ u8 unk58[8];
+    /* 0x60 */ void *task;
     /* 0x64 */ BtlCollOwner *owner;
     /* 0x68 */ BtlCollAtk *atk;
 } BtlCollHit;

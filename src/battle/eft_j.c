@@ -2,6 +2,7 @@
 #include "battle/btl_effect_owner.h"
 #include "common.h"
 #include "battle/eft_j.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * Technique effect modules of scene layer 1, 0x1532A0..0x157398 (65 functions, all matching). Layer 1 keeps,
@@ -1306,6 +1307,20 @@ void EftBlast_Update(EftJTask *task) {
     EftJSrc *src = w->src;
     s32 advance = 0;
 
+    /* A swatted super travels away briefly using its original effect pack,
+       then cleans up. It cannot home back or publish more damage records. */
+    if(w->flags&TAG_SUPER_DEFLECTED) {
+        if(BtlScene_IsCharStopped(src->objId))return;
+        w->tail=w->head;
+        Vec3_Add(&w->head,&w->head,&w->vel);
+        w->node[0]=w->muzzle;
+        EftEmit_UpdateAlive(w->set,w->emit);
+        if(w->timer>=8)w->flags|=1;
+        EftBlast_UpdateParts(src->objId,task,w->set,0);
+        if(++w->timer>=12) {EftEmit_KillAll(w->set,w->emit);BtlTask_SetDead(task);}
+        return;
+    }
+
     { /* Reuse the helper's own beam pack, pinned to the real clash point.
          No hit record: assistance is counted by the clash's power multiplier. */
         extern s32 TagAssist_BeamForSlot(s32,s32,EftJVec *,s32 *);
@@ -1462,6 +1477,20 @@ void EftBlast_PostUpdate(EftJTask *task) {
     EftJVec d;
     EftBlast *w = task->work;
     EftJSrc *src = w->src;
+
+    if(task->unk4&0x40) {
+        extern void BtlCharApi_GetDeflectDir(s32,EftJVec *);
+        s32 defender=BtlEffect_TakeDeflector(task,-1);
+        if(defender>=0 && !(w->flags&TAG_SUPER_DEFLECTED)) {
+            BtlCharApi_GetDeflectDir(defender,&w->dir);
+            Vec3_Scale(&w->vel,&w->dir,w->speed>1?w->speed:10);
+            w->head=w->tail=w->origin=w->muzzle=*(EftJVec *)&task->pos;
+            w->flags|=TAG_SUPER_DEFLECTED;
+            w->timer=0;
+            EftShot_SetHeldFlagA8(src->objId);
+        }
+        return;
+    }
 
 #ifdef PORT
     extern void Port_TagBeamTrace(s32,s32,s32,s32,void *,void *);

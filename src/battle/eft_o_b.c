@@ -1,6 +1,7 @@
 #include "battle/btl_effect_owner.h"
 #include "common.h"
 #include "battle/eft_o.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * The blast object, 0x1699D0..0x16AE78: one flying shot of a multi-shot technique. SIMULATION.
@@ -418,6 +419,17 @@ void EftBlastObj_Update(EftOTask *task) {
     EftBlastObj *w = task->work;
     EftOSrc *src = w->src;
 
+    if(w->flags&TAG_SUPER_DEFLECTED) {
+        if(BtlScene_IsCharStopped(src->objId))return;
+        Vec4_Copy(&w->pose.prev,&w->pose.pos);
+        Vec3_Add(&w->pose.pos,&w->pose.pos,&w->pose.vel);
+        EftEmit_UpdateAlive(w->set,w->state);
+        if(w->flags&EFT_BLASTOBJ_MODEL)EftBlastObj_UpdateModel(task);
+        EftBlastObj_UpdateParts(src->objId,task,w->set,0);
+        if(--w->lifeLeft<=0) {EftEmit_KillAll(w->set,w->state);BtlTask_SetDead(task);}
+        return;
+    }
+
     if (BtlScene_IsCharStopped(src->objId)) {
         return;
     }
@@ -470,6 +482,20 @@ void EftBlastObj_Update(EftOTask *task) {
 /* Post-update callback: reacts to what the hit pass left in the task. */
 void EftBlastObj_PostUpdate(EftOTask *task) {
     EftBlastObj *w = task->work;
+
+    if(task->flags&0x40) {
+        extern void BtlCharApi_GetDeflectDir(s32,EftOVec *);
+        s32 defender=BtlEffect_TakeDeflector(task,-1);
+        if(defender>=0 && !(w->flags&TAG_SUPER_DEFLECTED)) {
+            BtlCharApi_GetDeflectDir(defender,&w->dir);
+            Vec3_Scale(&w->pose.vel,&w->dir,w->speed>1?w->speed:10);
+            Vec4_Copy(&w->pose.pos,&task->pos);
+            Vec4_Copy(&w->pose.prev,&task->pos);
+            w->flags|=TAG_SUPER_DEFLECTED|EFT_BLASTOBJ_NO_HIT;
+            w->lifeLeft=12;
+        }
+        return;
+    }
 
     if (BtlScene_IsCharStopped(w->src->objId)) {
         return;

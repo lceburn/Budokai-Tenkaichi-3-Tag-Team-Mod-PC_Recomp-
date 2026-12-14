@@ -81,6 +81,8 @@ void TagOnline_TestTick(void) {
     }
     tick++;a=BtlChar_Get(0);b=BtlChar_Get(2);
     if(mode==14 || mode==15) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,mode==14?29:30);return;}
+    if(mode==16) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,31);return;}
+    if(mode==17) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,32);return;}
     if(mode==3 || mode==4) {extern void TagBeam_TestTick(s32);TagBeam_TestTick(tick);return;}
     if(mode==6 || mode==7) {extern void TagCinema_MatrixTick(s32);TagCinema_MatrixTick(tick);return;}
     if(mode==8) {

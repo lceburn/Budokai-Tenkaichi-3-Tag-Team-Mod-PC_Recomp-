@@ -2,6 +2,8 @@
 #include "battle/tag_lobby.h"
 #include "common.h"
 #include "battle/btl_char_coll.h"
+#include "battle/tag_options.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * Fighter hit reactions, 0x1CA6D0..0x1CDCA8: what a fighter does when the hit detection (0x1AF740..0x1B10F0)
@@ -1224,6 +1226,41 @@ s32 BtlColl_TryDodge(s32 objId, BtlCollHit *hit) {
     }
     }
     return 0;
+}
+
+/* Optional ranged Blast 2 response. Ordinary guard and native ki deflections
+   remain separate. Only supported projectile tasks can take the paid response;
+   their post-update consumes it once and removes further damage records. */
+s32 BtlColl_TrySuperDeflect(s32 objId, BtlCollHit *hit) {
+    BtlCollChr *chr;
+    s32 supported;
+    extern s32 BtlMember_HasBlast(BtlCollChr *,s32);
+    extern void BtlMember_SubBlast(BtlCollChr *,s32);
+    if(!Port_TagOption(TAG_OPT_SUPER_DEFLECT) || !hit || hit->type!=BTL_HIT_TECH ||
+       !hit->owner || (hit->owner->slot!=2 && hit->owner->slot!=3))return 0;
+    supported=TagCombat_SuperProjectileSupported(hit->task);
+    chr=BtlChar_FindByObjId(objId);
+    { extern s32 Port_TagCinemaTest(void);
+      extern void Port_TagClashTrace(s32,s32,s32,s32,s32);
+      s32 test=Port_TagCinemaTest();
+      if((test==31 || test==32) && chr) {
+          Port_TagClashTrace(-2,objId,BtlAct_GetCurrent(chr),BtlChar_TestFlag(chr,0x52),BtlMember_GetActiveGauge(chr)->health);
+          Port_TagClashTrace(-3,supported,BtlChar_IsFree(chr),BtlColl_IsFacing(chr,BtlColl_GetHitDir(chr,hit,NULL)),BtlMember_HasBlast(chr,100000));
+      }
+    }
+    if(!supported)return 0;
+    /* Guard + Triangle/Y is counter stance 67 / motion F7. It is not the
+       separate automatic ki-reflection action 3C / motion FD. */
+    if(!chr || BtlAct_GetCurrent(chr)!=0x67 || BtlAnim_GetId(chr)!=0xF7 ||
+       BtlChar_IsDead(chr) || BtlMember_GetActiveGauge(chr)->health<=0 ||
+       BtlColl_IsFacing(chr,BtlColl_GetHitDir(chr,hit,NULL)) ||
+       !BtlMember_HasBlast(chr,100000))return 0;
+    BtlMember_SubBlast(chr,100000);
+    BtlCharSnd_PlayCommon(chr,0x14);
+    BtlChar_PlayVoice(chr,0xB);
+    BtlChar_SetFxBit(chr,0x2E);
+    BtlEvent_Raise(chr->side,0x58);
+    return 1;
 }
 
 /* Asks the fighter whether it knocks a blast away (deflect); sets the direction the blast leaves in. */

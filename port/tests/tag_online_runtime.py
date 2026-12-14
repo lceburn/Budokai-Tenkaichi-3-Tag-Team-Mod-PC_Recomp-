@@ -78,6 +78,7 @@ p.add_argument('--host-pad', help='Scripted pad of a rendered host (frame:button
 p.add_argument('--shots', action='append', default=[], metavar='CLIENT:FRAME,FRAME,...', help='Render this client and save its window at these frames; the run ends when the last one exists')
 p.add_argument('--capture-desync',action='store_true',help='Stop once both clients save a natural mismatch; exit 2 to distinguish reproduction from a pass')
 p.add_argument('--setting',action='append',default=[],metavar='KEY=INTEGER',help='Reproduction settings written before the game starts, in addition to the selected game speed')
+p.add_argument('--client-setting',action='append',default=[],metavar='CLIENT:KEY=INTEGER',help='Local saved setting for one client; host gameplay rules should still win')
 p.add_argument('--client-env',action='append',default=[],metavar='CLIENT:NAME=VALUE',help='Diagnostic environment override for one isolated test client')
 p.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='One more environment variable for every client (diagnostic switches)')
 a=p.parse_args()
@@ -201,6 +202,9 @@ def note():
             if line.startswith('tagnet') and not re.search(r'frame \d+, confirmed \d+,',line):timeline.append((time.time(),name,line))
         seen[name]=len(lines)
 expected={1:['PASS 105'],2:['PASS 206'],3:['PASS check=99'],4:['PASS check=99'],6:['PASS check=99'],7:['PASS check=99'],8:['PASS 801','PASS 802','PASS 803'],10:['PASS 2510'],12:['PASS 2512'],13:['PASS check=99']}
+super_common=list(range(3300,3340))+list(range(3440,3450))+[3560,3496,3497,3498,3499]
+expected[16]=['PASS check='+str(n) for n in super_common+[3500,3501,3502,3503,99]]
+expected[17]=['PASS check='+str(n) for n in super_common+[3550,3551,3552,99]]
 if a.party and a.rounds:expected[9]=['PASS 2500','PASS 2501']
 
 libraries={}
@@ -244,6 +248,10 @@ def spawn(name):
     settings='game_speed='+str(a.host_speed if name=='host' else a.guest_speed)+'\n'
     for item in a.setting:
         key,value=item.split('=',1);assert re.fullmatch(r'[A-Za-z0-9_]+',key);settings+=key+'='+str(int(value))+'\n'
+    for item in a.client_setting:
+        client,setting=item.split(':',1)
+        if client==name:
+            key,value=setting.split('=',1);assert re.fullmatch(r'[A-Za-z0-9_]+',key);settings+=key+'='+str(int(value))+'\n'
     pathlib.Path(e['BT3_SETTINGS']).write_text(settings)
     # Real hosts run at display speed. An uncapped headless host otherwise
     # creates replay history as quickly as a replacement can consume it.

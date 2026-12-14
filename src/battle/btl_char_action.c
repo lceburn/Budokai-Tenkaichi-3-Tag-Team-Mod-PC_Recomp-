@@ -1164,6 +1164,15 @@ void BtlAct_UpdateTimers(BtlActChr *chr) {
  *             pop the queue, enter the new one; otherwise three motion-layer steps;
  *   stage 5:  run phase of the (possibly new) action, then gauges and timers.
  */
+/* The effect timeline owns the actual FIRE event. Do not read its previous
+   frame's global event word when entering a new quick/repeated technique. */
+void TagCombat_MarkSuperLaunched(int objId,int slot) {
+    extern BtlActChr *BtlChar_FindByObjId(s32);
+    BtlActChr *chr=BtlChar_FindByObjId(objId);
+    if(chr && TagCombat_IsRangedBlast2(chr->act.current) &&
+       (chr->act.current-0x106)%3+2==slot)chr->work[0]|=TAG_SUPER_LAUNCHED;
+}
+
 /* Native game state, included in rollback snapshots. Queue the burst when the
    new form's closing animation starts; emit only after the reload handshake
    has finished. Phase prevents an idle transition from emitting it twice. */
@@ -1199,10 +1208,19 @@ void BtlAct_Update(BtlActChr *chr) {
     }
 
     BtlChar_SetStage(chr, 4);
+    if(TagCombat_IsRangedBlast2(act->current)) {
+        s32 stage=TagCombat_SuperMotionStage(act->current,BtlAnim_GetId(chr));
+        if(stage>=2)
+            chr->work[0]|=TAG_SUPER_LAUNCHED;
+    }
     /* Keep forced damage/death priority and the normal leave/enter cleanup.
        Native guard selection also turns toward an opponent behind the fighter. */
-    if (act->request==-1 && Port_TagOption(TAG_OPT_CHARGE_GUARD_CANCEL) &&
-        TagCombat_CanGuardCancel(act->current,BtlAnim_GetId(chr))) {
+    if (act->request==-1 &&
+        ((Port_TagOption(TAG_OPT_CHARGE_GUARD_CANCEL) &&
+          TagCombat_CanGuardCancel(act->current,BtlAnim_GetId(chr))) ||
+         (Port_TagOption(TAG_OPT_SUPER_GUARD_CANCEL) &&
+          TagCombat_CanCancelSuper(act->current,BtlAnim_GetId(chr),chr->work[0]&TAG_SUPER_LAUNCHED) &&
+          !BtlChars_IsTimeStopped()))) {
         extern s32 BtlInput_TestAction(BtlActChr *,s32,s32);
         extern f32 BtlOpp_GetYawFromFacing(BtlActChr *);
         if(BtlInput_TestAction(chr,0x22,1)) {

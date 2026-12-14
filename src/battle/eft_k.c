@@ -1,6 +1,7 @@
 #include "battle/btl_effect_owner.h"
 #include "common.h"
 #include "battle/eft_k.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * Effect scene, layer 1 (technique effects), 0x157398..0x15C728 (the former eft_l.c, 0x15B550..0x15C728, is
@@ -865,6 +866,7 @@ void EftTechEvtTask_UpdateNormal(EftKTask *task) {
     }
     if (ev & 0x400) {
         e->events |= EFT_TECH_EVT_FIRE;
+        TagCombat_MarkSuperLaunched(src->objId,src->slot);
         if (src->def->kind != 0) {
             w->flags |= 4;
         } else {
