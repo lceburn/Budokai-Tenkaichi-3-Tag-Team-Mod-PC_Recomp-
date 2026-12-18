@@ -226,6 +226,7 @@ static void super_test(s32 tick,s32 enabled) {
     static const s32 actions[]={0x106,0x107,0x109,0x10A,0x10C,0x10D,0x10F,0x110,0x112,0x113};
     static s32 hp,stocks,lastStocks,deflectTick,stockSpends,finished,swatSeen,pausedFrames,thirdHit,thirdHp;
     static Vec4 thirdPos;
+    static f32 swatContactFrame;
     static s32 groundHit;
     s32 ground=Port_TagSuperLifetimeTest()==2;
     BtlMgrChr *a=BtlChar_Get(0),*b=BtlChar_Get(1);
@@ -370,7 +371,12 @@ static void super_test(s32 tick,s32 enabled) {
             Vec4 head,vel,r={0,0,0,0};BtlMgrChr *third=BtlChar_Get(2);
             BtlInputChr *input=(BtlInputChr *)third;
             input->input.held=input->input.cmdHeld=input->input.cmdPressed=input->input.pressed=0;
-            if(BtlAnim_GetId(b)==0xF9 || BtlAnim_GetId(b)==0xFA)pausedFrames+=b->freeze>0;
+            if(BtlAnim_GetId(b)==0xF9 || BtlAnim_GetId(b)==0xFA) {
+                extern f32 BtlAnim_GetFrame(void *);
+                f32 frame=BtlAnim_GetFrame(b);
+                if(tick==deflectTick)swatContactFrame=frame;
+                if(frame==swatContactFrame && b->freeze==0)pausedFrames++;
+            }
             if(BtlMember_GetActiveGauge(third)->health<thirdHp)thirdHit=1;
             if(!thirdHit && !ground) {
                 BtlAct_Request((BtlActChr *)third,0xB);
@@ -381,7 +387,7 @@ static void super_test(s32 tick,s32 enabled) {
             if(tick==deflectTick+75) {
                 if(ground)Port_TagTestCheck(groundHit && !super_flight(gBtlScene->root,&head,&vel),3588);
                 else Port_TagTestCheck(thirdHit,3584);
-                Port_TagTestCheck(pausedFrames>=3 && pausedFrames<=4,3585);
+                Port_TagTestCheck(pausedFrames>=15 && pausedFrames<=16,3585);
                 Port_TagTestCheck(BtlMember_GetActiveGauge(b)->health==hp && stockSpends==1,3586);
             }
         }
