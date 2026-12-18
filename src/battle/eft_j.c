@@ -1216,6 +1216,11 @@ void EftBlast_UpdateParts(s32 objId, EftJTask *task, EftJSet *set, s32 mode) {
             for (j = 0; j < info[1]; j++) {
                 s32 res;
 
+                if(mode==0 && (w->flags&TAG_SUPER_DEFLECTED)) {
+                    TagCombat_SwatPart(set,w->emit,&w->node[0],&w->head,&w->muzzle,&w->dir,
+                        w->deflector,w->swatAge,w->flags&1,g,j,w->drawScale);
+                    continue;
+                }
                 if (mode == 0) {
                     if(w->flags&TAG_SUPER_DEFLECTED)
                         res=EftEmit_GetFlagsFromMask(set,w->emit,objId,g,j,w->flags&1,w->flags&4,0);
@@ -1322,12 +1327,12 @@ void EftBlast_Update(EftJTask *task) {
             Vec3_Add(&w->muzzle,&w->muzzle,&w->vel);
             w->origin=w->muzzle;
         }
-        w->node[0]=w->muzzle;
         EftEmit_UpdateAlive(w->set,w->emit);
         EftBlast_UpdateParts(src->objId,task,w->set,0);
+        if(w->swatAge<16)w->swatAge++;
         if(w->flags&1) {
             if(++w->timer>=w->life)w->flags|=2;
-            if(w->flags&2)BtlTask_SetDead(task);
+            if((w->flags&2) && w->swatAge>15)BtlTask_SetDead(task);
         } else {
             EftEmit_UpdateTrailWidth(w->set,w->emit);
             EftBlast_AddHit(task);
@@ -1501,7 +1506,7 @@ void EftBlast_PostUpdate(EftJTask *task) {
             Vec3_Sub(&span,&w->head,&w->muzzle);
             length=sqrtf(span.x*span.x+span.y*span.y+span.z*span.z);
             if(length<w->speed)length=w->speed;
-            w->deflector=defender;
+            w->deflector=defender;w->swatAge=0;
             TagCombat_GetSuperDeflectDir(defender,&w->dir,&w->dir);
             Vec3_Scale(&w->vel,&w->dir,w->speed>1?w->speed:10);
             w->muzzle=*(EftJVec *)&task->pos;
@@ -1525,7 +1530,7 @@ void EftBlast_PostUpdate(EftJTask *task) {
             Vec3_Copy(&w->head,&task->pos);
             Vec3_Add(&w->muzzle,&w->muzzle,&d);
         }
-        if(task->hit&4) {w->flags|=1;w->timer=0;}
+        if((task->hit&4) && !(w->flags&1)) {w->flags|=1;w->timer=0;}
         return;
     }
 
