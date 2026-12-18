@@ -322,6 +322,11 @@ void EftBlastObj_UpdateParts(s32 objId, EftOTask *task, EftOSet *set, s32 reset)
                 if (skip) {
                     continue;
                 }
+                if(reset==0 && (w->flags&TAG_SUPER_DEFLECTED)) {
+                    TagCombat_SwatPart(set,w->state,&w->nodes,&w->pose.pos,&w->pose.start,&w->dir,
+                        w->deflector,w->swatAge,w->flags&EFT_BLASTOBJ_STOP,g,p,w->scale);
+                    continue;
+                }
                 if (reset == 0) {
                     if(w->flags&TAG_SUPER_DEFLECTED)
                         f=EftEmit_GetFlagsFromMask(set,w->state,objId,g,p,w->flags&EFT_BLASTOBJ_STOP,w->flags&8,0);
@@ -431,9 +436,13 @@ void EftBlastObj_Update(EftOTask *task) {
             Vec3_Add(&w->pose.pos,&w->pose.pos,&w->pose.vel);
         }
         EftEmit_UpdateAlive(w->set,w->state);
-        if(w->flags&EFT_BLASTOBJ_MODEL)EftBlastObj_UpdateModel(task);
+        if(w->flags&EFT_BLASTOBJ_MODEL) {
+            if(w->flags&EFT_BLASTOBJ_DYING)EftObj_SetVisible(w->model.obj,0);
+            else EftBlastObj_UpdateModel(task);
+        }
         EftBlastObj_UpdateParts(src->objId,task,w->set,0);
-        if(w->flags&EFT_BLASTOBJ_DYING)BtlTask_SetDead(task);
+        if(w->swatAge<16)w->swatAge++;
+        if(w->flags&EFT_BLASTOBJ_DYING) {if(w->swatAge>15)BtlTask_SetDead(task);}
         else if(w->flags&EFT_BLASTOBJ_STOP)w->flags|=EFT_BLASTOBJ_DYING;
         else {EftEmit_UpdateTrailWidth(w->set,w->state);EftBlastObj_AddHit(task);}
         return;
@@ -495,7 +504,7 @@ void EftBlastObj_PostUpdate(EftOTask *task) {
     if(task->flags&0x40) {
         s32 defender=BtlEffect_TakeDeflector(task,-1);
         if(defender>=0) {
-            w->deflector=defender;
+            w->deflector=defender;w->swatAge=0;
             TagCombat_GetSuperDeflectDir(defender,&w->dir,&w->dir);
             Vec3_Scale(&w->pose.vel,&w->dir,w->speed>1?w->speed:10);
             Vec4_Copy(&w->pose.pos,&task->pos);
