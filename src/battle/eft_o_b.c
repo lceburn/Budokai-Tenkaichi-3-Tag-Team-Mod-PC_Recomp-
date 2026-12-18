@@ -431,9 +431,14 @@ void EftBlastObj_Update(EftOTask *task) {
         extern s32 BtlScene_IsTimeStopped(void);
         if(BtlScene_IsTimeStopped())return;
         if(!(w->flags&(EFT_BLASTOBJ_STOP|EFT_BLASTOBJ_DYING))) {
-            Vec4_Copy(&w->pose.prev,&w->pose.pos);
-            Vec4_Copy(&w->pose.start,&w->pose.prev);
-            Vec3_Add(&w->pose.pos,&w->pose.pos,&w->pose.vel);
+            if(w->swatAge<15) {
+                BtlCharApi_GetNodePos(w->deflector,0x30,&w->pose.pos);
+                w->pose.prev=w->pose.start=w->pose.pos;
+            } else {
+                Vec4_Copy(&w->pose.prev,&w->pose.pos);
+                Vec4_Copy(&w->pose.start,&w->pose.prev);
+                Vec3_Add(&w->pose.pos,&w->pose.pos,&w->pose.vel);
+            }
         }
         EftEmit_UpdateAlive(w->set,w->state);
         if(w->flags&EFT_BLASTOBJ_MODEL) {
@@ -441,6 +446,7 @@ void EftBlastObj_Update(EftOTask *task) {
             else EftBlastObj_UpdateModel(task);
         }
         EftBlastObj_UpdateParts(src->objId,task,w->set,0);
+        if(w->swatAge<15) {w->swatAge++;return;}
         if(w->swatAge<16)w->swatAge++;
         if(w->flags&EFT_BLASTOBJ_DYING) {if(w->swatAge>15)BtlTask_SetDead(task);}
         else if(w->flags&EFT_BLASTOBJ_STOP)w->flags|=EFT_BLASTOBJ_DYING;
@@ -507,9 +513,8 @@ void EftBlastObj_PostUpdate(EftOTask *task) {
             w->deflector=defender;w->swatAge=0;
             TagCombat_GetSuperDeflectDir(defender,&w->dir,&w->dir);
             Vec3_Scale(&w->pose.vel,&w->dir,w->speed>1?w->speed:10);
-            Vec4_Copy(&w->pose.pos,&task->pos);
-            Vec4_Copy(&w->pose.prev,&task->pos);
-            Vec4_Copy(&w->pose.start,&task->pos);
+            BtlCharApi_GetNodePos(defender,0x30,&w->pose.pos);
+            w->pose.prev=w->pose.start=w->pose.pos;
             w->flags=(w->flags&~(EFT_BLASTOBJ_NO_HIT|EFT_BLASTOBJ_HELD|EFT_BLASTOBJ_FROZEN|
                 EFT_BLASTOBJ_PLACED|EFT_BLASTOBJ_STOP|EFT_BLASTOBJ_DYING|EFT_BLASTOBJ_TIMED))|TAG_SUPER_DEFLECTED;
             task->flags&=~(0x3FF|0x8000|0x10000);
