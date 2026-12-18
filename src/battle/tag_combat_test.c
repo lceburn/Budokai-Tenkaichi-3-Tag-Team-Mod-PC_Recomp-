@@ -14,6 +14,7 @@
 #include "battle/eft_ae.h"
 #include "battle/eft_j.h"
 #include "battle/eft_o.h"
+#include "battle/eft_i.h"
 extern BtlMgrChr *BtlChar_Get(s32);
 extern BtlMgrGauge *BtlMember_GetActiveGauge(BtlMgrChr *);
 extern BtlMgrMember *BtlMember_GetActive(BtlMgrChr *);
@@ -205,6 +206,39 @@ static s32 super_flight(BtlTaskList *list,Vec4 *head,Vec4 *velocity) {
     }
     return 0;
 }
+/* The held attack must follow the defender, then launch without retained rays. */
+static s32 super_swat_phase(BtlTaskList *list,s32 defender,s32 released) {
+    BtlTask *t;extern void EftBlast_Update(void *);
+    for(t=list?list->head:NULL;t;t=t->next) {
+        Vec4 pos,hand;EftEmitSet *set=NULL;EftEmitState *state=NULL;s32 age=0,i;
+        if((void *)t->cls->update==(void *)EftBlast_Update) {
+            EftBlast *w=t->work;
+            if(w->flags&TAG_SUPER_DEFLECTED) {
+                pos=*(Vec4 *)&w->head;set=(EftEmitSet *)w->set;state=(EftEmitState *)w->emit;age=w->swatAge;
+            }
+        } else if((void *)t->cls->update==(void *)EftBlastObj_Update) {
+            EftBlastObj *w=t->work;
+            if(w->flags&TAG_SUPER_DEFLECTED) {
+                pos=*(Vec4 *)&w->pose.pos;set=(EftEmitSet *)w->set;state=(EftEmitState *)w->state;age=w->swatAge;
+            }
+        }
+        if(set) {
+            f32 dx,dy,dz;
+            BtlCharApi_GetNodePos(defender,0x30,&hand);
+            dx=pos.x-hand.x;dy=pos.y-hand.y;dz=pos.z-hand.z;
+            if(!released)return age<15 && dx*dx+dy*dy+dz*dz<4;
+            if(age<16 || dx*dx+dy*dy+dz*dz<4)return 0;
+            if(set->hdr->mask&(1<<2)) {
+                EftEmitGroup *g=&set->grp[2];
+                for(i=0;i<g->def->count;i++)
+                    if(state->handle[0].h[g->first+i] || state->handle[1].h[g->first+i])return 0;
+            }
+            return 1;
+        }
+        if(t->child && super_swat_phase(t->child,defender,released))return 1;
+    }
+    return 0;
+}
 /* Directed ground-contact fixture: only opt-in tests alter the flight. */
 static s32 super_ground(BtlTaskList *list,s32 aim) {
     BtlTask *t;extern void EftBlast_Update(void *);
@@ -383,6 +417,8 @@ static void super_test(s32 tick,s32 enabled) {
                 BtlChar_Place(third,&thirdPos,&r,BtlStage_FindZoneNear(-1,&thirdPos));
             }
             if(ground)groundHit|=super_ground(gBtlScene->root,0);
+            if(tick==deflectTick+7)Port_TagTestCheck(super_swat_phase(gBtlScene->root,b->objId,0),3590);
+            if(!ground && tick==deflectTick+18)Port_TagTestCheck(super_swat_phase(gBtlScene->root,b->objId,1),3591);
             if(!ground && tick==deflectTick+14)Port_TagTestCheck(super_flight(gBtlScene->root,&head,&vel),3583);
             if(tick==deflectTick+75) {
                 if(ground)Port_TagTestCheck(groundHit && !super_flight(gBtlScene->root,&head,&vel),3588);
