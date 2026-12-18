@@ -39,6 +39,8 @@ checks=list(range(3300,3340))+list(range(3440,3450))+[3496,3497,3498,3499]+([355
 checks+=list(range(3600,3640))+list(range(3650,3660))+list(range(3670,3680))
 checks+=[3700+n*4+step for n in range(10) for step in (1,2)]
 if not a.deflect_off:checks.append(3580)
+if a.lifetime or a.ground:checks.append(3590)
+if a.lifetime and not a.ground:checks.append(3591)
 if a.ground:checks+=[3581,3582,3585,3586,3587,3588]
 elif a.lifetime:checks+=list(range(3581,3587))
 missing=[n for n in checks if f'PASS check={n}' not in s]
