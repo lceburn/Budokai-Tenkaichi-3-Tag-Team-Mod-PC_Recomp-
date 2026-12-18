@@ -1,5 +1,6 @@
 #include "common.h"
 #include "battle/btl_char_status.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * Fighter animation control, 0x1C3CA8..0x1C4BF8. See battle/btl_char_status.h for the structures.
@@ -376,6 +377,7 @@ s32 BtlAnim_Advance(BtlStatChr *chr, s32 flags) {
     extern f32 TagGiant_AnimationStep(void *),TagBalance_Recovery(s32);
     f32 step=a->step*TagGiant_AnimationStep(BtlChar_GetObj(chr))*TagBalance_Recovery(*(s32 *)chr);
 
+    if(TagCombat_SuperSwatHold(chr)) {a->prevFrame=a->frame;return 0;}
     a->blend -= a->blendStep;
     if (a->blend < 0.0f) {
         a->blend = 0.0f;
@@ -503,4 +505,14 @@ s32 BtlAnim_IsNew(BtlStatChr *chr) {
 /* Flag 0x2B in the second pair of flag arrays (the frame before, inferred). */
 s32 BtlAnim_WasNew(BtlStatChr *chr) {
     return BtlChar_TestPrevFlag(chr, BTL_ANIM_FLAG_NEW) != 0;
+}
+
+/* Snap to the contact pose, avoiding the ordinary 0.15-second wind-up blend. */
+void BtlAnim_SuperSwatContact(void *ptr) {
+    BtlStatChr *chr=ptr;BtlAnimObj *a;
+    BtlAnim_Play(chr,0xF9,0.0f);
+    a=&BtlChar_GetObj(chr)->anim;
+    a->blend=0.0f;
+    a->prevFrame=a->frame=a->length*0.4f;
+    BtlChar_ClearFlag(chr,BTL_ANIM_FLAG_BLENDING);
 }
