@@ -15,6 +15,7 @@ void EftShot_SetHeldFlagA8(int id){(void)id;ended++;}
 void EftEmit_UpdateAlive(EftJSet *s,void *e){(void)s;(void)e;}
 void EftEmit_MarkKind6(EftJSet *s,void *e){(void)s;(void)e;}
 void Port_TagBeamTrace(int a,int b,int c,int d,void *e,void *f){(void)a;(void)b;(void)c;(void)d;(void)e;(void)f;}
+void BtlCharApi_GetNodePos(int id,int node,void *out){assert(id>=7 && node==0x30);*(EftJVec *)out=(EftJVec){10,20,30,1};}
 int main(void){
  EftBlast w={0};EftJSrc src={0};EftJDef def={0};EftJTask task={0};
  src.def=&def;src.objId=0;w.src=&src;w.speed=20;task.work=&w;task.pos=(Vec4){1,2,3,1};
@@ -23,7 +24,7 @@ int main(void){
  EftBlast_PostUpdate(&task);
  assert(defender==7 && ended==1 && w.flags&TAG_SUPER_DEFLECTED);
  assert(w.vel.x==0 && w.vel.y==20 && w.vel.z==0 && w.timer==0);
- assert(w.head.x==1 && w.head.y==22 && w.head.z==3 && w.muzzle.y==2);
+ assert(w.head.x==10 && w.head.y==20 && w.head.z==30 && w.muzzle.y==20 && w.swatLength==20);
  assert(!((unsigned char *)&task)[11] && w.deflector==7 && !(task.unk4&0x40));
  EftBlast_PostUpdate(&task);assert(ended==1);
  /* Another fighter may swat this live attack again, without ending a new
