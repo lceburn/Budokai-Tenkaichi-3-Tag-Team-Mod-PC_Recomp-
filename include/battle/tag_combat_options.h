@@ -25,6 +25,12 @@ static inline int TagCombat_CanCancelSuper(int action,int motion,int launched) {
 int TagCombat_SuperProjectileSupported(void *task);
 int TagCombat_SuperDeflectedBy(void *task);
 void TagCombat_SuperSwatImpact(int objId);
+int TagCombat_SuperSwatEnter(void *fighter);
+int TagCombat_SuperSwatHold(void *fighter);
+void TagCombat_ResetSwat(int side);
+void TagCombat_DrawSwat(void *fighter);
+void TagCombat_SwatPart(void *set,void *state,void *nodes,void *head,void *origin,void *dir,
+                        int defender,int age,int ending,int group,int index,float scale);
 void TagCombat_MarkSuperLaunched(int objId,int slot);
 void TagCombat_BeginSuperCost(void *fighter,int slot);
 void TagCombat_GetSuperDeflectDir(int objId,void *incoming,void *output);
