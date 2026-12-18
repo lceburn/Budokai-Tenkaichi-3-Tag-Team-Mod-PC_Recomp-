@@ -51,4 +51,43 @@ Dedicated-server experiments are untouched. Before integrating this into the
 portable checkpoint branch, encode the swat age and per-fighter hold/pending
 state. Local native rollback covers those values in this build.
 
-Saved locally only; this follow-up has not been packaged or published.
+The above behavior was published as Beta 56.
+
+## Subsequent cleanup and delayed-release follow-up (local only)
+
+The outgoing attack now stays at the defender's hand for fifteen native updates,
+without adding damage/collision records. It then launches in the synchronized
+deflection direction. Beam endpoints collapse to the hand during the hold, then
+extend forward to their saved finite length as flight resumes; this avoids a
+beam head already being far from the defender at release. Balls likewise retain
+their velocity but do not advance until release. Other fighters remain live.
+
+Source-attached cleanup now calls each native particle module directly for both
+possible handle halves and clears those handles before restarting or finishing
+the swat effect. The previous emitter-dispatch cleanup could select just one
+half, pass through donor-dependent gates, and leave a killed handle non-null so
+the following START reused it. The test now seeds both handles and verifies their
+destruction and clearing, including the rays group.
+
+Tested executable SHA-256:
+`cdbe6f09e143368250d7322627644f330801ab55c72929ab06a733384bf65e63`.
+
+- Sanitizer tests exercise the production redirected update branches: fifteen
+  updates at a moving hand with no hit records, then travel and resumed hits.
+  Existing post-update, repeated deflection, class, collision, cost and RNG tests
+  pass. The paired-handle cleanup test passes.
+- Native beam and ball hold/release tests pass, including hand proximity during
+  the hold, movement and empty ray handles afterward, third-fighter damage,
+  unchanged defender HP, one-stock cost, and directed ground impacts.
+- Zangya/Photon Wave rendered native test passes. Its glow disappears and the
+  released attack subsequently hits the third fighter. A rendered Kamehameha
+  test also shows hold, release and glow removal. This does not cover every pack.
+- Paired beam, ball and disabled-option checks pass with opposite guest settings,
+  delayed changing inputs and actual rollback on both clients (140–142 rewinds
+  at the final reported frame). No reported desync. Existing charged cancels and
+  custom transformation burst/return-to-base regressions pass.
+
+Evidence: ignored `port/build/swat-release-delay/` and
+`port/build/tag-online/swat-release-delay-{beam,ball,disabled}/`.
+This subsequent follow-up is not packaged or published. Dedicated-server work
+remains untouched; the portable format will also need the saved beam length.
