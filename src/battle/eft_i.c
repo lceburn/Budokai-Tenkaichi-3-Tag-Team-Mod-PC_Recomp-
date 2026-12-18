@@ -1,6 +1,7 @@
 #include "battle/btl_effect_owner.h"
 #include "common.h"
 #include "battle/eft_i.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * Technique effects, third part: 0x14F230..0x1532A0. See include/battle/eft_i.h.
@@ -1947,4 +1948,59 @@ void EftFollow_PostUpdate(EftTask *task) {
             w->flags &= ~EFT_FOLLOW_TRAIL;
         }
     }
+}
+
+/* Rebind only source-attached visuals; node 5 is the flying projectile.
+   Work on local node positions, never the shared pack or damage definition. */
+extern s32 EftEmit_GetFlagsFromMask(EftEmitSet *,EftEmitState *,s32,s32,s32,s32,s32,s32);
+extern void EftEmit_Spawn(EftEmitSet *,EftEmitState *,EftEmitNodes *,Vec4 *,Vec4 *,s32,s32,s32,s32,s32,s32,f32);
+void TagCombat_SwatPart(void *setPtr,void *statePtr,void *nodePtr,void *posPtr,void *originPtr,void *dirPtr,
+                       int defender,int age,int ending,int group,int index,float scale) {
+    EftEmitSet *set=setPtr;EftEmitState *state=statePtr;
+    EftEmitNodes *nodes=nodePtr,local;
+    Vec4 *pos=posPtr,*origin=originPtr,*dir=dirPtr,hand,body;
+    s32 n=set->grp[group].first+index,i,j,flags;
+    EftEmitDef *part=&set->defs[n];
+    s32 selector=(state->flags[n]&EFT_EMIT_ALTNODE)?part->altNode:part->node;
+    s32 linked=group==17 || group==15 || group==18;
+    s32 attached=group==2 || (!linked && selector!=5 && selector!=6);
+    if(!attached) {
+        flags=EftEmit_GetFlagsFromMask(set,state,set->owner->objId,group,index,ending,0,0);
+        if(flags) {
+            local=*nodes;
+            if(linked) {
+                local.flags=0x555;local.flagsC=0x3F;local.fixed=0;
+                for(i=0;i<EFT_EMIT_NODES;i++) {
+                    for(j=0;j<2;j++)local.n[i][j].pos=*origin;
+                    local.c[i].pos=*origin;
+                }
+            }
+            EftEmit_SpawnOwn(set,state,&local,pos,dir,group,index,flags,scale);
+        }
+        return;
+    }
+    if(age>=15) {
+        EftEmit_Spawn(set,state,nodes,pos,dir,defender,0x30,1,group,index,EFT_SPAWN_KILL,scale);
+        return;
+    }
+    BtlCharApi_GetNodePos(defender,0x30,&hand);
+    BtlCharApi_GetNodePos(defender,0x11,&body);
+    local=*nodes;
+    /* Populate both halves: never reinterpret the nodes header as a position. */
+    local.flags=0x555;local.flagsC=0x3F;local.fixed=0;
+    for(i=0;i<EFT_EMIT_NODES;i++) {
+        for(j=0;j<2;j++) {
+            s32 id=nodes->n[i][j].id;
+            local.n[i][j].pos=(group==2 || id==3 || id==0x11 || id==0)?body:hand;
+        }
+        local.c[i].pos=group==2?body:hand;
+    }
+    pos=group==2?&body:&hand;
+    if(age==0) {
+        EftEmit_Spawn(set,state,&local,pos,dir,defender,0x30,1,group,index,EFT_SPAWN_KILL,scale);
+        state->flags[n]=0;state->time[n]=0;state->scale[n]=part->scale0;
+    }
+    flags=EFT_SPAWN_MOVE|EFT_SPAWN_WARP|EFT_SPAWN_DIR|EFT_SPAWN_SCALE;
+    if(age==0)flags|=EFT_SPAWN_START;
+    EftEmit_Spawn(set,state,&local,pos,dir,defender,0x30,1,group,index,flags,scale);
 }
