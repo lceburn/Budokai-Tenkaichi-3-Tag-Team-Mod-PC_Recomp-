@@ -1577,3 +1577,16 @@ void BtlChars_EndFrame(void) {
     }
     BtlChars_Snapshot(5);
 }
+
+
+/* One frame lets the forced F9/FA swat enter before four local hit-stop
+   updates. Projectiles and other fighters keep moving. Native rollback owns
+   all three timers, and a longer existing stop is never shortened. */
+extern BtlMgrChr *BtlChar_FindByObjId(s32);
+void TagCombat_SuperSwatImpact(s32 objId) {
+    BtlMgrChr *chr=BtlChar_FindByObjId(objId);
+    if(chr && chr->freeze<4 && chr->freezeNext<4) {
+        chr->freezeNext=4;
+        chr->freezeDelay=1;
+    }
+}

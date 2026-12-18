@@ -1063,7 +1063,7 @@ void TagCombat_GetSuperDeflectDir(s32 objId,void *incoming,void *output) {
     angle=1.30899694f+0.52359878f*(roll<0.5f?roll*2:(roll-0.5f)*2);
     c=Mathf_Cos(angle);s=Mathf_Sin(angle)*side;
     out->x=v.x*c+v.z*s;
-    out->y=0.1f+lift*0.25f;
+    out->y=-(0.1f+lift*0.25f); /* World +Y points down. */
     out->z=v.z*c-v.x*s;
     out->w=0;
     Vec3_Normalize(out,out);

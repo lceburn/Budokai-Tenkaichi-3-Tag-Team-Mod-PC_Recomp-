@@ -2,6 +2,7 @@
 #include "battle/battle.h"
 #include "battle/btl_pool.h"
 #include "battle/eft_a.h"
+#include "battle/tag_combat_options.h"
 #include "sys/gfx_ot.h"
 
 #ifdef PORT
@@ -154,6 +155,8 @@ void EftHit_Add(EftHitRec *rec) {
         rec->seenByAi = 0;
         rec->shape.scale = EftHit_GetScale(rec);
     }
+    { s32 deflector=TagCombat_SuperDeflectedBy(rec->task);
+      if(deflector>=0)rec->objId=deflector; }
     *(gEftHitList->rec + gEftHitList->count) = *rec;
     gEftHitList->count++;
 }
@@ -244,7 +247,7 @@ s32 EftHit_CanHit(EftHitRec *rec, s32 mode) {
         return 0;
     }
     flags = rec->task->flags;
-    /* A paid super deflection has already consumed this projectile. Multiple
+    /* A paid super deflection is pending until post-update. Multiple
        records from the same task must not charge again or damage another
        fighter before its post-update turns the visual away. */
     if(rec->type==EFT_HIT_TECH && (flags&EFT_TASK_DEFLECTED))return 0;

@@ -4,15 +4,30 @@
 #include "battle/btl_effect_owner.h"
 #include "battle/eft_ae.h"
 #include "battle/tag_combat_options.h"
+#include "battle/eft_j.h"
+#include "battle/eft_o.h"
 
 /* Identify the actual moving projectile, not just its shooter's current
    action. A rush may contain an energy hit; those tasks are not admitted. */
 int TagCombat_SuperProjectileSupported(void *ptr) {
     BtlTask *task=ptr;
-    extern void EftBlast_Update(void *),EftBlastObj_Update(void *);
+    extern void EftBlast_Update(void *);
+    extern void EftBlastObj_Update(EftOTask *);
     return task && task->cls && task->work && !(task->bits&1) &&
         ((void *)task->cls->update==(void *)EftBlast_Update ||
          (void *)task->cls->update==(void *)EftBlastObj_Update);
+}
+
+/* Collision allegiance follows the swatter, while src still supplies the
+   original attack definition and damage. Never rewrite a shared shot slot. */
+int TagCombat_SuperDeflectedBy(void *ptr) {
+    BtlTask *task=ptr;
+    extern void EftBlast_Update(void *);
+    extern void EftBlastObj_Update(EftOTask *);
+    if(!TagCombat_SuperProjectileSupported(ptr))return -1;
+    if((void *)task->cls->update==(void *)EftBlast_Update) {
+        EftBlast *w=task->work;return w->flags&TAG_SUPER_DEFLECTED?w->deflector:-1;
+    } else {EftBlastObj *w=task->work;return w->flags&TAG_SUPER_DEFLECTED?w->deflector:-1;}
 }
 
 /*

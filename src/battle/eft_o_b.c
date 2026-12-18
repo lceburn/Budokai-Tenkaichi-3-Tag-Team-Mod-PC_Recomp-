@@ -121,6 +121,7 @@ extern s32 EftShot_GetAttrKind(s32 objId, u64 bits);
 extern void EftEmit_InitState(EftOSet *set, void *state);
 extern void EftEmit_TermState(EftOSet *set, void *state);
 extern s32 EftEmit_GetFlagsFromReq(EftOSet *set, void *state, s32 objId, s32 type, s32 idx, s32 ending, s32 kill);
+extern s32 EftEmit_GetFlagsFromMask(EftOSet *,void *,s32,s32,s32,s32,s32,s32);
 extern s32 EftEmit_GetResetFlags(EftOSet *set, void *state, s32 type, s32 idx);
 extern void EftEmit_SpawnOwn(EftOSet *set, void *state, EftOEmitNodes *nodes, void *pos, void *dir, s32 type,
                              s32 idx, s32 flags, f32 scale);
@@ -322,7 +323,9 @@ void EftBlastObj_UpdateParts(s32 objId, EftOTask *task, EftOSet *set, s32 reset)
                     continue;
                 }
                 if (reset == 0) {
-                    f = EftEmit_GetFlagsFromReq(set, w->state, objId, g, p, w->flags & EFT_BLASTOBJ_STOP,
+                    if(w->flags&TAG_SUPER_DEFLECTED)
+                        f=EftEmit_GetFlagsFromMask(set,w->state,objId,g,p,w->flags&EFT_BLASTOBJ_STOP,w->flags&8,0);
+                    else f = EftEmit_GetFlagsFromReq(set, w->state, objId, g, p, w->flags & EFT_BLASTOBJ_STOP,
                                                 w->flags & 8);
                 } else {
                     f = EftEmit_GetResetFlags(set, w->state, g, p);
@@ -420,13 +423,19 @@ void EftBlastObj_Update(EftOTask *task) {
     EftOSrc *src = w->src;
 
     if(w->flags&TAG_SUPER_DEFLECTED) {
-        if(BtlScene_IsCharStopped(src->objId))return;
-        Vec4_Copy(&w->pose.prev,&w->pose.pos);
-        Vec3_Add(&w->pose.pos,&w->pose.pos,&w->pose.vel);
+        extern s32 BtlScene_IsTimeStopped(void);
+        if(BtlScene_IsTimeStopped())return;
+        if(!(w->flags&(EFT_BLASTOBJ_STOP|EFT_BLASTOBJ_DYING))) {
+            Vec4_Copy(&w->pose.prev,&w->pose.pos);
+            Vec4_Copy(&w->pose.start,&w->pose.prev);
+            Vec3_Add(&w->pose.pos,&w->pose.pos,&w->pose.vel);
+        }
         EftEmit_UpdateAlive(w->set,w->state);
         if(w->flags&EFT_BLASTOBJ_MODEL)EftBlastObj_UpdateModel(task);
         EftBlastObj_UpdateParts(src->objId,task,w->set,0);
-        if(--w->lifeLeft<=0) {EftEmit_KillAll(w->set,w->state);BtlTask_SetDead(task);}
+        if(w->flags&EFT_BLASTOBJ_DYING)BtlTask_SetDead(task);
+        else if(w->flags&EFT_BLASTOBJ_STOP)w->flags|=EFT_BLASTOBJ_DYING;
+        else {EftEmit_UpdateTrailWidth(w->set,w->state);EftBlastObj_AddHit(task);}
         return;
     }
 
@@ -485,14 +494,23 @@ void EftBlastObj_PostUpdate(EftOTask *task) {
 
     if(task->flags&0x40) {
         s32 defender=BtlEffect_TakeDeflector(task,-1);
-        if(defender>=0 && !(w->flags&TAG_SUPER_DEFLECTED)) {
+        if(defender>=0) {
+            w->deflector=defender;
             TagCombat_GetSuperDeflectDir(defender,&w->dir,&w->dir);
             Vec3_Scale(&w->pose.vel,&w->dir,w->speed>1?w->speed:10);
             Vec4_Copy(&w->pose.pos,&task->pos);
             Vec4_Copy(&w->pose.prev,&task->pos);
-            w->flags|=TAG_SUPER_DEFLECTED|EFT_BLASTOBJ_NO_HIT;
-            w->lifeLeft=12;
+            Vec4_Copy(&w->pose.start,&task->pos);
+            w->flags=(w->flags&~(EFT_BLASTOBJ_NO_HIT|EFT_BLASTOBJ_HELD|EFT_BLASTOBJ_FROZEN|
+                EFT_BLASTOBJ_PLACED|EFT_BLASTOBJ_STOP|EFT_BLASTOBJ_DYING|EFT_BLASTOBJ_TIMED))|TAG_SUPER_DEFLECTED;
+            task->flags&=~(0x3FF|0x8000|0x10000);
+            task->result=0;
         }
+        return;
+    }
+    if(w->flags&TAG_SUPER_DEFLECTED) {
+        if(task->result&1)Vec3_Copy(&w->pose.pos,&task->pos);
+        if(task->result&4)w->flags|=EFT_BLASTOBJ_STOP;
         return;
     }
 
@@ -576,7 +594,7 @@ s32 EftBlastObj_Stop(EftOTask *task) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     w->flags |= EFT_BLASTOBJ_STOP;
@@ -594,7 +612,7 @@ s32 EftBlastObj_Kill(EftOTask *task) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     w->flags |= EFT_BLASTOBJ_DYING;
@@ -613,7 +631,7 @@ s32 EftBlastObj_IsAlive(EftOTask *task) {
     if (task->cls[0] != (void *)EftBlastObj_Update) {
         return 0;
     }
-    if (((EftBlastObj *)task->work)->flags & EFT_BLASTOBJ_ALIVE) {
+    if ((((EftBlastObj *)task->work)->flags & (EFT_BLASTOBJ_ALIVE|TAG_SUPER_DEFLECTED))==EFT_BLASTOBJ_ALIVE) {
         return 1;
     }
     return 0;
@@ -630,7 +648,7 @@ s32 EftBlastObj_IsDying(EftOTask *task) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     if (w->flags & EFT_BLASTOBJ_DYING) {
@@ -650,7 +668,7 @@ s32 EftBlastObj_SetSel(EftOTask *task, s32 n, s32 kind, s32 node) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     w->sel[n].kind = kind;
@@ -672,7 +690,7 @@ EftOHitPose *EftBlastObj_GetPose(EftOTask *task) {
         return NULL;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return NULL;
     }
     return &w->pose;
@@ -690,7 +708,7 @@ s32 EftBlastObj_SetTarget(EftOTask *task, s32 on, Vec4 *pos) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     if (on) {
@@ -713,7 +731,7 @@ s32 EftBlastObj_SetPrevPos(EftOTask *task, Vec4 *pos) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     Vec4_Copy(&w->pose.prev, pos);
@@ -731,7 +749,7 @@ s32 EftBlastObj_SetDir(EftOTask *task, Vec4 *dir) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     Vec4_Copy(&w->dir, dir);
@@ -749,7 +767,7 @@ s32 EftBlastObj_SetFrozen(EftOTask *task, s32 on) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     if (on) {
@@ -771,7 +789,7 @@ s32 EftBlastObj_SetNoHit(EftOTask *task, s32 on) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     if (on) {
@@ -793,7 +811,7 @@ s32 EftBlastObj_SetHeld(EftOTask *task, s32 on) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     if (on) {
@@ -815,7 +833,7 @@ s32 EftBlastObj_SetModelAnim(EftOTask *task, s32 on) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     if (on) {
@@ -837,7 +855,7 @@ s32 EftBlastObj_MarkLast(EftOTask *task) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     w->flags |= EFT_BLASTOBJ_LAST;
@@ -855,7 +873,7 @@ s32 EftBlastObj_SetDelay(EftOTask *task, f32 frames) {
         return 0;
     }
     w = task->work;
-    if (!(w->flags & EFT_BLASTOBJ_ALIVE)) {
+    if (!(w->flags & EFT_BLASTOBJ_ALIVE) || (w->flags&TAG_SUPER_DEFLECTED)) {
         return 0;
     }
     w->delay = frames;

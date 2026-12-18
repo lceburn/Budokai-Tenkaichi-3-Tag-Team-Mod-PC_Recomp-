@@ -10,6 +10,10 @@
 #include "battle/btl_input.h"
 #include "battle/btl_act_j.h"
 #include "battle/stg_a.h"
+#include "battle/btl_scene.h"
+#include "battle/eft_ae.h"
+#include "battle/eft_j.h"
+#include "battle/eft_o.h"
 extern BtlMgrChr *BtlChar_Get(s32);
 extern BtlMgrGauge *BtlMember_GetActiveGauge(BtlMgrChr *);
 extern BtlMgrMember *BtlMember_GetActive(BtlMgrChr *);
@@ -27,6 +31,7 @@ extern void Port_TagSpecialTrace(s32,s32,s32,s32,s32),Port_TagTestPositions(u32,
 extern s32 BtlAtk_GetId(BtlMgrChr *),BtlAtk_GetFlags(BtlMgrChr *);
 extern void BtlCharApi_GetNodePos(s32,s32,Vec4 *);
 extern f32 BtlCharApi_GetHeight(s32);
+extern void *BtlChar_GetPos(BtlMgrChr *);
 extern s32 BtlDecide_Attack(BtlActChr *,s32);
 
 static const s32 charges[][2]={
@@ -179,9 +184,50 @@ static void transform_test(s32 tick) {
     }
     if(tick==1400)Port_TagTestCheck(0,3109);
 }
+extern s32 Port_TagSuperLifetimeTest(void);
+extern BtlScene *gBtlScene;
+static s32 super_flight(BtlTaskList *list,Vec4 *head,Vec4 *velocity) {
+    BtlTask *t;
+    extern void EftBlast_Update(void *);
+    for(t=list?list->head:NULL;t;t=t->next) {
+        if((void *)t->cls->update==(void *)EftBlast_Update) {
+            EftBlast *w=t->work;
+            if((w->flags&TAG_SUPER_DEFLECTED) && !(w->flags&1)) {
+                *head=*(Vec4 *)&w->head;*velocity=*(Vec4 *)&w->vel;return 1;
+            }
+        } else if((void *)t->cls->update==(void *)EftBlastObj_Update) {
+            EftBlastObj *w=t->work;
+            if((w->flags&TAG_SUPER_DEFLECTED) && !(w->flags&EFT_BLASTOBJ_STOP)) {
+                *head=*(Vec4 *)&w->pose.pos;*velocity=*(Vec4 *)&w->pose.vel;return 1;
+            }
+        }
+        if(t->child && super_flight(t->child,head,velocity))return 1;
+    }
+    return 0;
+}
+/* Directed ground-contact fixture: only opt-in tests alter the flight. */
+static s32 super_ground(BtlTaskList *list,s32 aim) {
+    BtlTask *t;extern void EftBlast_Update(void *);
+    for(t=list?list->head:NULL;t;t=t->next) {
+        if(TagCombat_SuperDeflectedBy(t)>=0) {
+            if(!aim)return (t->tag&4)!=0;
+            if((void *)t->cls->update==(void *)EftBlast_Update) {
+                EftBlast *w=t->work;w->dir=(EftJVec){0,1,0,0};
+                w->vel=(EftJVec){0,w->speed>1?w->speed:10,0,0};
+            } else {EftBlastObj *w=t->work;w->dir=(EftOVec){0,1,0,0};
+                w->pose.vel=(Vec4){0,w->speed>1?w->speed:10,0,0};}
+            return 1;
+        }
+        if(t->child && super_ground(t->child,aim))return 1;
+    }
+    return 0;
+}
 static void super_test(s32 tick,s32 enabled) {
     static const s32 actions[]={0x106,0x107,0x109,0x10A,0x10C,0x10D,0x10F,0x110,0x112,0x113};
-    static s32 hp,stocks,lastStocks,deflectTick,stockSpends,finished,swatSeen;
+    static s32 hp,stocks,lastStocks,deflectTick,stockSpends,finished,swatSeen,pausedFrames,thirdHit,thirdHp;
+    static Vec4 thirdPos;
+    static s32 groundHit;
+    s32 ground=Port_TagSuperLifetimeTest()==2;
     BtlMgrChr *a=BtlChar_Get(0),*b=BtlChar_Get(1);
     BtlActChr *act=(BtlActChr *)a;
     BtlInputChr *in=(BtlInputChr *)a,*def=(BtlInputChr *)b;
@@ -269,7 +315,7 @@ static void super_test(s32 tick,s32 enabled) {
         Port_TagTestCheck(TagTeam_IsEnemy(0,1),3499);
         hp=BtlMember_GetActiveGauge(b)->health;
         lastStocks=stocks=BtlMember_GetActiveGauge(b)->blast=300000;
-        deflectTick=stockSpends=swatSeen=0;
+        deflectTick=stockSpends=swatSeen=pausedFrames=thirdHit=groundHit=0;
     }
     if(tick>=351 && tick<360) {
         s32 i;
@@ -290,6 +336,18 @@ static void super_test(s32 tick,s32 enabled) {
                 Port_TagClashTrace(tick,3504,b->action,BtlMember_GetActiveGauge(b)->health,current);
                 Port_TagTestCheck(BtlMember_GetActiveGauge(b)->health==hp,3500);
                 Port_TagTestCheck(lastStocks-current<=100000,3501);
+                if(Port_TagSuperLifetimeTest() && TagTeam_Count()>=3) {
+                    Vec4 head,vel,root,node;
+                    BtlMgrChr *third=BtlChar_Get(2);
+                    Port_TagTestCheck(super_flight(gBtlScene->root,&head,&vel),3581);
+                    BtlCharApi_GetNodePos(third->objId,0x11,&node);
+                    root=*(Vec4 *)BtlChar_GetPos(third);
+                    thirdPos=(Vec4){head.x+vel.x*24-(node.x-root.x),
+                        head.y+vel.y*24-(node.y-root.y),head.z+vel.z*24-(node.z-root.z),1};
+                    thirdHp=BtlMember_GetActiveGauge(third)->health=100000;
+                    Port_TagTestCheck(TagTeam_IsEnemy(1,2),3582);
+                    if(ground)Port_TagTestCheck(super_ground(gBtlScene->root,1),3587);
+                }
             }
         }
         lastStocks=current;
@@ -308,12 +366,31 @@ static void super_test(s32 tick,s32 enabled) {
             BtlAct_Request((BtlActChr *)b,0x67);
         }
         if(tick==357)Port_TagTestCheck(b->action==0x67 && BtlAnim_GetId(b)==0xF7,3497);
+        if(deflectTick && Port_TagSuperLifetimeTest()) {
+            Vec4 head,vel,r={0,0,0,0};BtlMgrChr *third=BtlChar_Get(2);
+            BtlInputChr *input=(BtlInputChr *)third;
+            input->input.held=input->input.cmdHeld=input->input.cmdPressed=input->input.pressed=0;
+            if(BtlAnim_GetId(b)==0xF9 || BtlAnim_GetId(b)==0xFA)pausedFrames+=b->freeze>0;
+            if(BtlMember_GetActiveGauge(third)->health<thirdHp)thirdHit=1;
+            if(!thirdHit && !ground) {
+                BtlAct_Request((BtlActChr *)third,0xB);
+                BtlChar_Place(third,&thirdPos,&r,BtlStage_FindZoneNear(-1,&thirdPos));
+            }
+            if(ground)groundHit|=super_ground(gBtlScene->root,0);
+            if(!ground && tick==deflectTick+14)Port_TagTestCheck(super_flight(gBtlScene->root,&head,&vel),3583);
+            if(tick==deflectTick+75) {
+                if(ground)Port_TagTestCheck(groundHit && !super_flight(gBtlScene->root,&head,&vel),3588);
+                else Port_TagTestCheck(thirdHit,3584);
+                Port_TagTestCheck(pausedFrames>=3 && pausedFrames<=4,3585);
+                Port_TagTestCheck(BtlMember_GetActiveGauge(b)->health==hp && stockSpends==1,3586);
+            }
+        }
         if(deflectTick) {
             /* Keep subsequent AI melee outside this projectile-contact test.
                The redirected effect must finish even after its caster leaves. */
             in->input.cmdHeld=BTLC_GUARD_H;in->input.cmdPressed=0;in->input.held=BTLB_GUARD;
             if(a->action!=0x38)BtlAct_Request(act,0x38);
-            if(tick>=deflectTick+20) {
+            if(tick>=deflectTick+(Port_TagSuperLifetimeTest()?80:20)) {
                 if(enabled) {
                     Port_TagTestCheck(BtlMember_GetActiveGauge(b)->health==hp,3502);
                     Port_TagTestCheck(stockSpends==1,3503);
@@ -330,7 +407,7 @@ static void super_test(s32 tick,s32 enabled) {
         Port_TagClashTrace(tick,3507,a->action,b->action,BtlMember_GetActiveGauge(b)->health);
         hp=BtlMember_GetActiveGauge(b)->health=100000;
         lastStocks=stocks=BtlMember_GetActiveGauge(b)->blast=300000;
-        deflectTick=stockSpends=swatSeen=0;
+        deflectTick=stockSpends=swatSeen=pausedFrames=thirdHit=groundHit=0;
         in->input.cmdHeld=in->input.cmdPressed=in->input.held=0;
         BtlAct_Request(act,BtlAct_GetTechniqueAction((BtlActJChr *)a,2));
     }

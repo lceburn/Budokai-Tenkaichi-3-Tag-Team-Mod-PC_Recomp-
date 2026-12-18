@@ -18,7 +18,7 @@ int main(void){
   float a=yaw*0.39269908f,p=pitch*0.35f;Vec4 in={sinf(a)*cosf(p),sinf(p),cosf(a)*cosf(p),0},out=in;
   draws=0;rolls[0]=sample/100.f;rolls[1]=(sample*17%100)/100.f;
   TagCombat_GetSuperDeflectDir(7,&out,&out);
-  assert(draws==2 && out.w==0 && out.y>0);
+  assert(draws==2 && out.w==0 && out.y<0);
   assert(fabsf(out.x*out.x+out.y*out.y+out.z*out.z-1)<0.00001f);
   assert(fabsf(in.x*out.x+in.y*out.y+in.z*out.z)<0.6f);
   assert(fabsf((in.x*out.x+in.z*out.z)/cosf(p))<0.27f);

@@ -16,10 +16,14 @@ int main(void){
  task.flags=0x40;task.result=0;BtlEffect_RecordDeflector(&task,9);
  EftBlastObj_PostUpdate(&task);
  assert(defender==9 && turns==1 && (w.flags&TAG_SUPER_DEFLECTED));
- assert((w.flags&EFT_BLASTOBJ_NO_HIT) && w.lifeLeft==12);
+ assert(!(w.flags&EFT_BLASTOBJ_NO_HIT) && !(w.flags&EFT_BLASTOBJ_TIMED));
  assert(w.pose.vel.x==0 && w.pose.vel.y==20 && w.pose.vel.z==0);
  assert(w.pose.pos.x==1 && w.pose.pos.y==2 && w.pose.pos.z==3);
- assert(!((unsigned char *)&task)[11]);
+ assert(!((unsigned char *)&task)[11] && w.deflector==9 && !(task.flags&0x40));
  EftBlastObj_PostUpdate(&task);assert(turns==1);
- puts("PASS actual ball post-update redirects once from contact and prevents further damage records");
+ task.flags|=0x40|0x200|0x8000;task.result=5;BtlEffect_RecordDeflector(&task,8);
+ EftBlastObj_PostUpdate(&task);
+ assert(w.deflector==8 && turns==2 && task.result==0 && !(task.flags&(0x40|0x200|0x8000)));
+ task.result=5;EftBlastObj_PostUpdate(&task);assert(w.flags&EFT_BLASTOBJ_STOP);
+ puts("PASS actual ball post-update redirects once from contact and keeps collision enabled and separates persistent ownership from the hit counter");
 }

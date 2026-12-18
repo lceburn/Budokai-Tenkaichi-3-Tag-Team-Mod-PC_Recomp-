@@ -3,6 +3,7 @@
 #include "common.h"
 #include "battle/eft_j.h"
 #include "battle/tag_combat_options.h"
+extern f32 sqrtf(f32);
 
 /*
  * Technique effect modules of scene layer 1, 0x1532A0..0x157398 (65 functions, all matching). Layer 1 keeps,
@@ -125,6 +126,7 @@ extern s32 EftEmit_GetEndFrames(EftJSet *set);
 extern void EftEmit_InitState(EftJSet *set, void *emit);
 extern void EftEmit_TermState(EftJSet *set, void *emit);
 extern s32 EftEmit_GetFlagsFromReq(EftJSet *set, void *emit, s32 objId, s32 group, s32 part, s32 f1, s32 f4);
+extern s32 EftEmit_GetFlagsFromMask(EftJSet *,void *,s32,s32,s32,s32,s32,s32);
 extern s32 EftEmit_GetResetFlags(EftJSet *set, void *emit, s32 group, s32 part);
 extern void EftEmit_SpawnOwn(EftJSet *set, void *emit, void *a2, void *a3, void *t0, s32 group, s32 part, s32 res, f32 scale);
 extern void EftEmit_KillAll(EftJSet *set, void *emit);
@@ -1215,7 +1217,9 @@ void EftBlast_UpdateParts(s32 objId, EftJTask *task, EftJSet *set, s32 mode) {
                 s32 res;
 
                 if (mode == 0) {
-                    res = EftEmit_GetFlagsFromReq(set, w->emit, objId, g, j, w->flags & 1, w->flags & 4);
+                    if(w->flags&TAG_SUPER_DEFLECTED)
+                        res=EftEmit_GetFlagsFromMask(set,w->emit,objId,g,j,w->flags&1,w->flags&4,0);
+                    else res = EftEmit_GetFlagsFromReq(set, w->emit, objId, g, j, w->flags & 1, w->flags & 4);
                 } else {
                     res = EftEmit_GetResetFlags(set, w->emit, g, j);
                 }
@@ -1295,7 +1299,7 @@ void EftBlast_Term(EftJTask *task) {
     EftJSrc *src = w->src;
 
     EftEmit_TermState(w->set, w->emit);
-    if (src->def->unk4 != 0) {
+    if (src->def->unk4 != 0 && !(w->flags&TAG_SUPER_DEFLECTED)) {
         EftShot_SetHeldFlagA8(src->objId);
     }
 }
@@ -1307,17 +1311,27 @@ void EftBlast_Update(EftJTask *task) {
     EftJSrc *src = w->src;
     s32 advance = 0;
 
-    /* A swatted super travels away briefly using its original effect pack,
-       then cleans up. It cannot home back or publish more damage records. */
+    /* Redirected beams are detached from the caster's animation events. The
+       whole finite beam translates; the old muzzle never sweeps the defender. */
     if(w->flags&TAG_SUPER_DEFLECTED) {
-        if(BtlScene_IsCharStopped(src->objId))return;
-        w->tail=w->head;
-        Vec3_Add(&w->head,&w->head,&w->vel);
+        extern s32 BtlScene_IsTimeStopped(void);
+        if(BtlScene_IsTimeStopped())return;
+        if(!(w->flags&1)) {
+            w->tail=w->head;
+            Vec3_Add(&w->head,&w->head,&w->vel);
+            Vec3_Add(&w->muzzle,&w->muzzle,&w->vel);
+            w->origin=w->muzzle;
+        }
         w->node[0]=w->muzzle;
         EftEmit_UpdateAlive(w->set,w->emit);
-        if(w->timer>=8)w->flags|=1;
         EftBlast_UpdateParts(src->objId,task,w->set,0);
-        if(++w->timer>=12) {EftEmit_KillAll(w->set,w->emit);BtlTask_SetDead(task);}
+        if(w->flags&1) {
+            if(++w->timer>=w->life)w->flags|=2;
+            if(w->flags&2)BtlTask_SetDead(task);
+        } else {
+            EftEmit_UpdateTrailWidth(w->set,w->emit);
+            EftBlast_AddHit(task);
+        }
         return;
     }
 
@@ -1480,14 +1494,38 @@ void EftBlast_PostUpdate(EftJTask *task) {
 
     if(task->unk4&0x40) {
         s32 defender=BtlEffect_TakeDeflector(task,-1);
-        if(defender>=0 && !(w->flags&TAG_SUPER_DEFLECTED)) {
+        if(defender>=0) {
+            EftJVec span;
+            s32 first=!(w->flags&TAG_SUPER_DEFLECTED);
+            f32 length;
+            Vec3_Sub(&span,&w->head,&w->muzzle);
+            length=sqrtf(span.x*span.x+span.y*span.y+span.z*span.z);
+            if(length<w->speed)length=w->speed;
+            w->deflector=defender;
             TagCombat_GetSuperDeflectDir(defender,&w->dir,&w->dir);
             Vec3_Scale(&w->vel,&w->dir,w->speed>1?w->speed:10);
-            w->head=w->tail=w->origin=w->muzzle=*(EftJVec *)&task->pos;
-            w->flags|=TAG_SUPER_DEFLECTED;
+            w->muzzle=*(EftJVec *)&task->pos;
+            Vec3_Scale(&span,&w->dir,length);
+            Vec3_Add(&w->head,&w->muzzle,&span);
+            w->tail=w->head;
+            w->origin=w->muzzle;
+            w->flags=(w->flags&~(1|2|4|8|0x20))|TAG_SUPER_DEFLECTED|0x10|0x40;
             w->timer=0;
-            EftShot_SetHeldFlagA8(src->objId);
+            if(first)EftShot_SetHeldFlagA8(src->objId);
+            /* All collision passes for this frame have finished. Re-arm next
+               frame; the work-state deflector identifies the new collision allegiance. */
+            task->unk4&=~(0x3FF|0x8000|0x10000);
+            task->hit=0;
         }
+        return;
+    }
+    if(w->flags&TAG_SUPER_DEFLECTED) {
+        if(task->hit&1) {
+            Vec3_Sub(&d,&task->pos,&w->head);
+            Vec3_Copy(&w->head,&task->pos);
+            Vec3_Add(&w->muzzle,&w->muzzle,&d);
+        }
+        if(task->hit&4) {w->flags|=1;w->timer=0;}
         return;
     }
 

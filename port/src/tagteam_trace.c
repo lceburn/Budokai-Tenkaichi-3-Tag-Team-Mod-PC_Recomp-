@@ -358,3 +358,5 @@ void Port_TagTeamControlTrace(int fighter, int control, int inject, int freeze, 
 
 int Port_TagSpecialCharacter(void) { const char *v=getenv("BT3_TAG_SPECIAL_CHARACTER");return v?atoi(v):-1; }
 int Port_TagSpecialSlot(void) { const char *v=getenv("BT3_TAG_SPECIAL_SLOT");return v?atoi(v):-1; }
+
+int Port_TagSuperLifetimeTest(void){const char *s=getenv("BT3_TAG_SUPER_LIFETIME_TEST");return s?atoi(s):0;}

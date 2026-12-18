@@ -21,7 +21,8 @@ typedef struct {int slot;} Owner;
 typedef struct {int type;Owner *owner;void *task;} BtlCollHit;
 #define BTL_HIT_TECH 1
 static BtlCollChr fighter={0,300000};
-static int cancel_enabled=1,ki_spent=0,swats=0;
+static int cancel_enabled=1,ki_spent=0,swats=0,impacts=0;
+void TagCombat_SuperSwatImpact(int id){assert(id==0);impacts++;}
 static int enabled=1,stance=0x67,flag=1,motion=0xF7,dead=0,free_state=1,back=0,supported=1,missing,spent,sounds;
 int Port_TagCinemaTest(void){return 0;}
 void Port_TagClashTrace(int a,int b,int c,int d,int e){(void)a;(void)b;(void)c;(void)d;(void)e;}
@@ -84,7 +85,7 @@ main=r'''int main(void){
  h.type=0;assert(!BtlColl_TrySuperDeflect(0,&h));h.type=1;
  h.task=NULL;assert(!BtlColl_TrySuperDeflect(0,&h));
  assert(!BtlColl_TrySuperDeflect(0,NULL));h.owner=NULL;assert(!BtlColl_TrySuperDeflect(0,&h));
- assert(fighter.stocks==300000 && spent==300000 && sounds==3 && swats==3);
+ assert(fighter.stocks==300000 && spent==300000 && sounds==3 && swats==3 && impacts==3);
  for(a=0x106;a<=0x114;a++) {
   int slot=(a-0x106)%3+2;fighter.act.current=a;
   fighter.work[0]=fighter.work[5]=ki_spent=0;

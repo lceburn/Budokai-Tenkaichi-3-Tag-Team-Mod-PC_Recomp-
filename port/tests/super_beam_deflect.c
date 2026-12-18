@@ -23,8 +23,14 @@ int main(void){
  EftBlast_PostUpdate(&task);
  assert(defender==7 && ended==1 && w.flags&TAG_SUPER_DEFLECTED);
  assert(w.vel.x==0 && w.vel.y==20 && w.vel.z==0 && w.timer==0);
- assert(w.head.x==1 && w.head.y==2 && w.head.z==3 && w.muzzle.y==2);
- assert(!((unsigned char *)&task)[11]);
+ assert(w.head.x==1 && w.head.y==22 && w.head.z==3 && w.muzzle.y==2);
+ assert(!((unsigned char *)&task)[11] && w.deflector==7 && !(task.unk4&0x40));
  EftBlast_PostUpdate(&task);assert(ended==1);
- puts("PASS actual beam post-update consumes deflection tag once, uses the actual defender and clips the redirected visual at contact");
+ /* Another fighter may swat this live attack again, without ending a new
+    action on the original caster or keeping stale multi-hit feedback. */
+ task.unk4|=0x40|0x200|0x8000;task.hit=5;BtlEffect_RecordDeflector(&task,8);
+ EftBlast_PostUpdate(&task);
+ assert(w.deflector==8 && ended==1 && task.hit==0 && !(task.unk4&(0x40|0x200|0x8000)));
+ task.hit=5;EftBlast_PostUpdate(&task);assert(w.flags&1);
+ puts("PASS actual beam post-update consumes deflection tag once, uses the actual defender and anchors the outgoing beam at contact");
 }

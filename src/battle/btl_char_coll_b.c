@@ -1230,7 +1230,7 @@ s32 BtlColl_TryDodge(s32 objId, BtlCollHit *hit) {
 
 /* Optional ranged Blast 2 response. Ordinary guard and native ki deflections
    remain separate. Only supported projectile tasks can take the paid response;
-   their post-update consumes it once and removes further damage records. */
+   their post-update redirects and re-arms the attack with new allegiance. */
 s32 BtlColl_TrySuperDeflect(s32 objId, BtlCollHit *hit) {
     BtlCollChr *chr;
     s32 supported;
@@ -1259,6 +1259,7 @@ s32 BtlColl_TrySuperDeflect(s32 objId, BtlCollHit *hit) {
     /* Use the native successful-ki-deflection reaction: it enters the swat
        animation through normal action priority, including forced damage/KO. */
     BtlChar_SetFlag(chr,0x6B);
+    TagCombat_SuperSwatImpact(objId);
     BtlCharSnd_PlayCommon(chr,0x14);
     BtlChar_PlayVoice(chr,0xB);
     BtlChar_SetFxBit(chr,0x2E);

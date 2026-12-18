@@ -23,6 +23,8 @@ static inline int TagCombat_CanCancelSuper(int action,int motion,int launched) {
     return !launched && (stage==0 || stage==1);
 }
 int TagCombat_SuperProjectileSupported(void *task);
+int TagCombat_SuperDeflectedBy(void *task);
+void TagCombat_SuperSwatImpact(int objId);
 void TagCombat_MarkSuperLaunched(int objId,int slot);
 void TagCombat_BeginSuperCost(void *fighter,int slot);
 void TagCombat_GetSuperDeflectDir(int objId,void *incoming,void *output);

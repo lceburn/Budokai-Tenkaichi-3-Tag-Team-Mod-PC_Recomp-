@@ -393,7 +393,8 @@ typedef struct EftBlastObj {
     /* 0x588 */ f32 lifeLeft;  /* frames */
     /* 0x58C */ f32 scale;
     /* 0x590 */ f32 delay;     /* frames before it starts to move; 1 at creation */
-    /* 0x594 */ s32 unk594[3];
+    /* 0x594 */ s32 deflector; /* valid only with TAG_SUPER_DEFLECTED */
+    /* 0x598 */ s32 unk598[2];
     /* 0x5A0 */ EftOHitPose pose;
     /* 0x5E0 */ EftBlastObjModel model;
 } EftBlastObj; /* size 0x620 */
