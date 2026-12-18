@@ -327,7 +327,7 @@ void BtlChar_Reset(BtlMgrChr *chr) {
     BtlMgrMember *mem;
     BattleResult *res;
 
-    {extern void TagCombat_Reset(s32);TagCombat_Reset(chr->side);}
+    {extern void TagCombat_Reset(s32);TagCombat_Reset(chr->side);TagCombat_ResetSwat(chr->side);}
     BtlChar_SetStage(chr, BTL_CHR_STAGE_RESET);
     chr->optA = BattleSide_GetOptionA(side);
     chr->optBOff = BattleSide_GetOptionB(side) == 0;
@@ -1554,6 +1554,7 @@ void BtlChars_PostScene(void) {
     for (i = 0; i < BtlChar_GetCount(); i++) {
         BtlChar_PostScene(BtlChar_Get(i));
     }
+    for(i=0;i<BtlChar_GetCount();i++)TagCombat_DrawSwat(BtlChar_Get(i));
 }
 
 /* Phase 6: late updates, object flags, queued requests and the frame's battle events. */
@@ -1579,14 +1580,46 @@ void BtlChars_EndFrame(void) {
 }
 
 
-/* One frame lets the forced F9/FA swat enter before four local hit-stop
-   updates. Projectiles and other fighters keep moving. Native rollback owns
-   all three timers, and a longer existing stop is never shortened. */
+/* Presentation-only swat hold: native battle updates remain live. 30 Hz. */
+static u8 superSwatTicks[TAG_TEAM_CAPACITY];
+static u8 superSwatPending[TAG_TEAM_CAPACITY];
 extern BtlMgrChr *BtlChar_FindByObjId(s32);
+extern void BtlAnim_SuperSwatContact(void *);
+void TagCombat_ResetSwat(int side) {
+    if((u32)side<TAG_TEAM_CAPACITY)superSwatTicks[side]=superSwatPending[side]=0;
+}
 void TagCombat_SuperSwatImpact(s32 objId) {
     BtlMgrChr *chr=BtlChar_FindByObjId(objId);
-    if(chr && chr->freeze<4 && chr->freezeNext<4) {
-        chr->freezeNext=4;
-        chr->freezeDelay=1;
+    if(chr && (u32)chr->side<TAG_TEAM_CAPACITY) {
+        superSwatTicks[chr->side]=15;
+        superSwatPending[chr->side]=1;
     }
+}
+/* Runs after all collision passes; update only the visible pose at contact. */
+void TagCombat_DrawSwat(void *ptr) {
+    BtlMgrChr *chr=ptr;s32 side=chr->side;
+    if((u32)side<TAG_TEAM_CAPACITY && superSwatPending[side]==1) {
+        BtlMgrObj *obj=BtlChar_GetObj(chr);
+        BtlAnim_SuperSwatContact(chr);
+        BtlObjAnim_SamplePose(obj);
+        BtlObjPose_CalcMatrices(obj);
+        superSwatPending[side]=2;
+    }
+}
+int TagCombat_SuperSwatEnter(void *ptr) {
+    BtlMgrChr *chr=ptr;s32 side=chr->side;
+    if((u32)side>=TAG_TEAM_CAPACITY || !superSwatPending[side])return 0;
+    if(superSwatPending[side]!=2)BtlAnim_SuperSwatContact(chr);
+    superSwatPending[side]=0;
+    return 1;
+}
+int TagCombat_SuperSwatHold(void *ptr) {
+    BtlMgrChr *chr=ptr;s32 side=chr->side;
+    if((u32)side>=TAG_TEAM_CAPACITY || !superSwatTicks[side])return 0;
+    if((chr->action!=0x3B && chr->action!=0x3D) ||
+       (BtlAnim_GetId(chr)!=0xF9 && BtlAnim_GetId(chr)!=0xFA)) {
+        TagCombat_ResetSwat(side);return 0;
+    }
+    superSwatTicks[side]--;
+    return 1;
 }
