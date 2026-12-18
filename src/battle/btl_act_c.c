@@ -1,5 +1,6 @@
 #include "common.h"
 #include "battle/btl_act_c.h"
+#include "battle/tag_combat_options.h"
 
 /*
  * Fighter action handlers, third slice: 0x1EA5F8..0x1EE058 (a slice of the original handler file: its float
@@ -973,7 +974,7 @@ s32 BtlAct_Action3B(Chr *chr, s32 phase) {
     s32 *work = &chr->work[2];
 
     if (phase == 0) {
-        BtlAnim_Play(chr, 0xF9, 0.15f);
+        if(!TagCombat_SuperSwatEnter(chr))BtlAnim_Play(chr, 0xF9, 0.15f);
         *work = 4;
     }
     if (phase == 1) {
@@ -1039,7 +1040,7 @@ s32 BtlAct_Action3C(Chr *chr, s32 phase) {
 /* Action 0x3D (forced by flag 0x6B): 0xF9 -> loop 0xFA with flag 0x54 until the guard is released. */
 s32 BtlAct_Action3D(Chr *chr, s32 phase) {
     if (phase == 0) {
-        BtlAnim_Play(chr, 0xF9, 0.15f);
+        if(!TagCombat_SuperSwatEnter(chr))BtlAnim_Play(chr, 0xF9, 0.15f);
         BtlCharSnd_PlayCommon(chr, 0x1F);
     }
     if (phase == 1) {
