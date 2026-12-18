@@ -256,7 +256,7 @@ typedef struct EftBlast {
     /* 0x020 */ f32 blur;
     /* 0x024 */ s32 deflector; /* valid only with TAG_SUPER_DEFLECTED */
     /* 0x028 */ s32 swatAge;
-    /* 0x02C */ s32 swatPad;
+    /* 0x02C */ f32 swatLength;
     /* 0x030 */ EftJVec dir;
     /* 0x040 */ EftJVec blurDir;
     /* 0x050 */ EftJVec origin;
