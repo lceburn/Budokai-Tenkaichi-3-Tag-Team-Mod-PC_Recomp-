@@ -61,4 +61,5 @@ An initial delayed run had no actual rollbacks; changing input runs supplied the
 rollback evidence above. The first render capture ended before contact and was
 replaced by a capture of the correct interval.
 
-Not packaged or published to the launcher yet.
+Published as Beta 55. The subsequent animation and source-effect presentation
+changes are documented separately in `blast2_swat_presentation.md`.
