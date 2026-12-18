@@ -1323,12 +1323,21 @@ void EftBlast_Update(EftJTask *task) {
         if(BtlScene_IsTimeStopped())return;
         if(!(w->flags&1)) {
             w->tail=w->head;
-            Vec3_Add(&w->head,&w->head,&w->vel);
-            Vec3_Add(&w->muzzle,&w->muzzle,&w->vel);
-            w->origin=w->muzzle;
+            if(w->swatAge<15) {
+                BtlCharApi_GetNodePos(w->deflector,0x30,&pos);
+                w->head=w->tail=w->muzzle=w->origin=pos;
+            } else {
+                EftJVec span;f32 length;
+                Vec3_Sub(&span,&w->head,&w->muzzle);
+                length=sqrtf(span.x*span.x+span.y*span.y+span.z*span.z);
+                Vec3_Add(&w->head,&w->head,&w->vel);
+                if(length>=w->swatLength)Vec3_Add(&w->muzzle,&w->muzzle,&w->vel);
+                w->origin=w->muzzle;
+            }
         }
         EftEmit_UpdateAlive(w->set,w->emit);
         EftBlast_UpdateParts(src->objId,task,w->set,0);
+        if(w->swatAge<15) {w->swatAge++;return;}
         if(w->swatAge<16)w->swatAge++;
         if(w->flags&1) {
             if(++w->timer>=w->life)w->flags|=2;
@@ -1509,9 +1518,9 @@ void EftBlast_PostUpdate(EftJTask *task) {
             w->deflector=defender;w->swatAge=0;
             TagCombat_GetSuperDeflectDir(defender,&w->dir,&w->dir);
             Vec3_Scale(&w->vel,&w->dir,w->speed>1?w->speed:10);
-            w->muzzle=*(EftJVec *)&task->pos;
-            Vec3_Scale(&span,&w->dir,length);
-            Vec3_Add(&w->head,&w->muzzle,&span);
+            w->swatLength=length;
+            BtlCharApi_GetNodePos(defender,0x30,&w->muzzle);
+            w->head=w->muzzle;
             w->tail=w->head;
             w->origin=w->muzzle;
             w->flags=(w->flags&~(1|2|4|8|0x20))|TAG_SUPER_DEFLECTED|0x10|0x40;
