@@ -1952,6 +1952,29 @@ void EftFollow_PostUpdate(EftTask *task) {
 
 /* Rebind only source-attached visuals; node 5 is the flying projectile.
    Work on local node positions, never the shared pack or damage definition. */
+/* Cleanup must bypass donor/node selection and clear both possible handles.
+   Otherwise a paired source ray can survive, or START can reuse a killed task. */
+static void TagCombat_KillSwatPart(EftEmitState *state,s32 group,s32 n) {
+    s32 half;
+    for(half=0;half<2;half++) {
+        void *h=state->handle[half].h[n];
+        if(!h)continue;
+        switch(group) {
+        case 0:EftRay_Kill(h);break;
+        case 2:EftRays_Kill(h);break;
+        case 16:EftBill_Kill(h);break;
+        case 17:EftRibbon_Kill(h);break;
+        case 18:EftChain_Kill(h);break;
+        case 14:EftAnimPart_Kill(h);break;
+        case 5:EftPtcl_Kill(h);break;
+        case 9:EftQuad_Kill(h);break;
+        case 10:EftPart10_Kill(h);break;
+        case 15:EftLink_Kill(h);break;
+        case 12:EftZap_Kill(h);break;
+        }
+        state->handle[half].h[n]=NULL;
+    }
+}
 extern s32 EftEmit_GetFlagsFromMask(EftEmitSet *,EftEmitState *,s32,s32,s32,s32,s32,s32);
 extern void EftEmit_Spawn(EftEmitSet *,EftEmitState *,EftEmitNodes *,Vec4 *,Vec4 *,s32,s32,s32,s32,s32,s32,f32);
 void TagCombat_SwatPart(void *setPtr,void *statePtr,void *nodePtr,void *posPtr,void *originPtr,void *dirPtr,
@@ -1980,7 +2003,7 @@ void TagCombat_SwatPart(void *setPtr,void *statePtr,void *nodePtr,void *posPtr,v
         return;
     }
     if(age>=15) {
-        EftEmit_Spawn(set,state,nodes,pos,dir,defender,0x30,1,group,index,EFT_SPAWN_KILL,scale);
+        TagCombat_KillSwatPart(state,group,n);
         return;
     }
     BtlCharApi_GetNodePos(defender,0x30,&hand);
@@ -1997,7 +2020,7 @@ void TagCombat_SwatPart(void *setPtr,void *statePtr,void *nodePtr,void *posPtr,v
     }
     pos=group==2?&body:&hand;
     if(age==0) {
-        EftEmit_Spawn(set,state,&local,pos,dir,defender,0x30,1,group,index,EFT_SPAWN_KILL,scale);
+        TagCombat_KillSwatPart(state,group,n);
         state->flags[n]=0;state->time[n]=0;state->scale[n]=part->scale0;
     }
     flags=EFT_SPAWN_MOVE|EFT_SPAWN_WARP|EFT_SPAWN_DIR|EFT_SPAWN_SCALE;
