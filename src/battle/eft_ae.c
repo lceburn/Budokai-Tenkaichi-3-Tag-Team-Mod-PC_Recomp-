@@ -258,6 +258,14 @@ void EftSprAnim_Start(EftSprAnim *anim) {
     s32 i;
 
     for (i = 0; i < n; i++) {
+#ifdef PORT
+        /* A fresh receiver has no prior occupant of this sprite slot.
+           Initialize the jitter pair until the first animated step. */
+        extern s32 TagNet_PrivateFfaPresentation(void);
+        if (TagNet_PrivateFfaPresentation()) {
+            st->rand1 = st->rand2 = 0;
+        }
+#endif
         st->def = def;
         st->loopStart = 0.0f;
         st->lastFrame = def->length - 1;
@@ -1384,9 +1392,34 @@ BtlTask *BtlTaskList_AddHead(BtlTaskList *list, BtlTaskCls *cls, void *arg) {
     return task;
 }
 
+#ifdef PORT
+/* A replacement has no history of earlier sprite or ki shot releases. Select from
+   the free list by physical index without changing active update order. */
+static void selectPrivateSlot(BtlTaskList *list, BtlTaskCls *cls) {
+    extern BtlTaskList *gEftAnimPartList;
+    extern s32 TagNet_PrivateFfaPresentation(void);
+    BtlTask **link, **best, *chosen;
+    extern struct EftRClass gEftKiBlastClass;
+    if ((list != gEftAnimPartList && (void *)cls != (void *)&gEftKiBlastClass) ||
+        !list->free || !TagNet_PrivateFfaPresentation()) return;
+    best = &list->free;
+    for (link = &list->free->nextFree; *link; link = &(*link)->nextFree) {
+        if ((*link)->index < (*best)->index) best = link;
+    }
+    if (best == &list->free) return;
+    chosen = *best;
+    *best = chosen->nextFree;
+    chosen->nextFree = list->free;
+    list->free = chosen;
+}
+#endif
+
 /* Adds a task at the tail of a list (it is updated last). NULL when the list is full. */
 BtlTask *BtlTaskList_AddTail(BtlTaskList *list, BtlTaskCls *cls, void *arg) {
     BtlTask *task;
+#ifdef PORT
+    selectPrivateSlot(list, cls);
+#endif
     ED(EDiag_Event("add-tail/attempt",NULL,list,0,0,(unsigned long long)cls));
 
     if (list->tail == NULL) {

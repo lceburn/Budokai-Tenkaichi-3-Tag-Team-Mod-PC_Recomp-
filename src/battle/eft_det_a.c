@@ -724,6 +724,15 @@ s32 TagContact_Has(s32 attacker,s32 defender) {
 }
 #endif
 
+#ifdef PORT
+/* Opt-in numeric checkpoint diagnostic; native contact rows stay local. */
+u32 TagContact_CheckpointAddress(void){return (u32)tagContacts;}
+s32 TagContact_CheckpointProbe(void) {
+    extern s32 Port_CheckpointContactsProbe(u32,u32);
+    return Port_CheckpointContactsProbe((u32)tagContacts,PORT_FIGHTER_CAPACITY);
+}
+#endif
+
 /* Tests the strike volumes of `atk` against the body of `def` and records the contact in both objects. */
 s32 BtlBodyHit_Test(EftDetObj *atk, EftDetObj *def) {
     EftDetObjWork *work;

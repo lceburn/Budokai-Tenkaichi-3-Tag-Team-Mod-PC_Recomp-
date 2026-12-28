@@ -959,6 +959,10 @@ void EftEmit_LoadSet(void *owner, EftSet *set, EftSetHead *given, s32 *base, s32
     s32 *tbl;
     s32 j;
 
+#ifdef PORT
+    {extern void Port_CheckpointEmitterSetLoad(u32,u32,u32,u32,u32,u32);
+     Port_CheckpointEmitterSetLoad((u32)set,(u32)owner,(u32)given,(u32)base,common,idx);}
+#endif
     set->owner = owner;
     if (given != NULL) {
         head = given;
@@ -1981,6 +1985,10 @@ void EftEmit_SpawnType5(EftSet *set, EftSetHandles *handles, s32 flags, s32 type
                 }
                 Vec4_Copy((Vec4 *)&arg.dir, dir);
                 H(n) = EftPtcl_Create(&arg);
+#ifdef PORT
+                {extern void TagCheckpointEmitterOrigin(void *,EftSet *,unsigned,unsigned);
+                 TagCheckpointEmitterOrigin(H(n),set,chr,idx);}
+#endif
                 EftPtcl_SetStartDelay(H(n), part->unk5);
                 EftPtcl_SetStopDelay(H(n), part->unk6);
                 EftPtcl_SetLinger(H(n), part->unk7);

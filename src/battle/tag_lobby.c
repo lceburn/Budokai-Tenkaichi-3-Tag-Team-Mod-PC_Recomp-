@@ -5,6 +5,7 @@
 #include "battle/tag_team.h"
 #include "battle/tag_position.h"
 #include "battle/btl_char_mgr.h"
+#include "sys/common.h"
 #include "battle/btl_char_move.h"
 #include "battle/btl_char_member.h"
 #include "battle/btl_obj.h"
@@ -68,7 +69,7 @@ const char *TagLobby_Prompt(void) {
     return "Start - Practice menu";
 }
 static BtlMgrGauge *gauge(int i) {return (BtlMgrGauge *)BtlMember_GetActiveGauge((BtlMemberChr *)BtlChar_Get(i));}
-int TagLobby_Hidden(int i) {return practice && ((unsigned)i>=TL_ACTORS || !world.actors[i].enabled || reloading==i || (rejoinReloads&(1u<<i)));}
+int TagLobby_Hidden(int i) {return (!practice && reloading>=0 && reloading==i) || (practice && ((unsigned)i>=TL_ACTORS || !world.actors[i].enabled || reloading==i || (rejoinReloads&(1u<<i))));}
 int TagLobby_CanContact(int a,int b) {return !practice || TlPractice_CanHit(&world,a,b);}
 void TagLobby_Contact(int a,int b) {if(practice)TlPractice_Contact(&world,a,b);}
 int TagLobby_CpuActive(int a) {return !practice || TlPractice_CpuActive(&world,a);}
@@ -196,9 +197,49 @@ static void update_editor(void) {
         pickDone=1;TagNet_PracticeLoadout(editor,(u32)&replacement);
     }
 }
+/* Private server experiment. Reuse the native one-member reload job
+   only in a scripted independent seat, outside the practice editor. */
+static void server_reload(int next,int pad){
+    int actor=TagTeam_ControlActor(pad);
+    BtlMgrChr *c;
+    if(actor<0 || actor>=TagTeam_Count() || actor>=TL_ACTORS)return;
+    c=BtlChar_Get(actor);
+    if(reloading<0){
+        if(TagTeam_Side(actor)->startForm.chara==next || BtlJob_GetFreeCount()!=BTL_JOB_COUNT)return;
+        /* Stock-only rooms have no session rows in the original gauge
+           table. Rebuild from the common file as in BtlChar initialization
+           before any new member can index its session character ID. */
+        {
+            extern void *PortGame_GaugeTable(void *);
+            u32 *common=(u32 *)gCommonRes->data[0];
+            gBtlChars->tbl[4]=PortGame_GaugeTable(common+common[8]/4);
+        }
+        memset(&replacement,0,sizeof(replacement));replacement.chara=next;editor=actor+1;
+        load_fighter();editor=-1;
+        BtlObj_Get(BattleSide_GetObjId(actor))->active=0;
+    }else if(reloading==actor && BtlJob_GetFreeCount()==BTL_JOB_COUNT){
+        extern void BtlChar_BindObject(BtlMgrChr *),BtlChar_Reset(BtlMgrChr *);
+        memset(c,0,sizeof(*c));c->side=c->index=actor;c->pad=BattleSide_GetPad(actor);
+        BtlChar_BindObject(c);BtlChar_Reset(c);
+        BtlAct_ClearQueue(c);BtlAct_Request(c,0xB);BtlChar_ClearFlag(c,7);
+        {extern void TagNet_FfaBound(s32,s32);TagNet_FfaBound(c->members[0].chara,c->pad);}
+        reloading=-1;
+        BtlChar_Place(c,&editPosition,&editRotation,BtlStage_FindZoneNear(-1,&editPosition));
+        BtlChar_PoseToObj(c,1);BtlAiMgr_ResetSide(actor);
+        BtlObj_Get(BattleSide_GetObjId(actor))->active=1;
+    }
+}
 void TagLobby_Update(void) {
     int i;
-    if(!practice || !BtlSeq_IsFighting())return;
+    if(!practice){
+        extern s32 TagNet_FfaReplacement(s32);
+        for(i=2;i<=4;i++){
+            s32 next=TagNet_FfaReplacement(i);
+            if(next)server_reload(next,i);
+        }
+        return;
+    }
+    if(!BtlSeq_IsFighting())return;
     if(TagNet_PracticeEnding() && BtlJob_GetFreeCount()==BTL_JOB_COUNT){finish_editor();BattleResult_Set(BTL_RESULT_ABORT,0);return;}
     if(TagNet_IsPractice()) {
         TlRoom updated;unsigned newcomers=0;TagNet_PracticeState((u32)&updated);

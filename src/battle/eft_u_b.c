@@ -1362,7 +1362,13 @@ void EftPtclMgr_Reset(EftVTask *task) {
 EftVTask *EftPtcl_Create(EftPtclArg *arg) {
     EftPtclArg a = *arg;
 
+#ifdef PORT
+    {EftVTask *created=BtlTaskList_AddTail(gEftPtclList,gEftPtclClass,&a);
+     extern void Port_CheckpointEmitterBirth(u32);
+     Port_CheckpointEmitterBirth((u32)created);return created;}
+#else
     return BtlTaskList_AddTail(gEftPtclList, gEftPtclClass, &a);
+#endif
 }
 
 /* Stops the emission (after the stop delay, and with the linger time if one was set). */

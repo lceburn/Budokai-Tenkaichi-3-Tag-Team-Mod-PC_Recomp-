@@ -1,0 +1,5 @@
+#include "../include/tag_checkpoint_live_probe.h"
+#include <assert.h>
+#include <string.h>
+#include <stdio.h>
+int main(void){TcFeedContext c={1,2,3,4,400,5,3},wrong;TcLiveProbe s={6,7,401,800,808,10000,1000},got,before;unsigned char p[128];unsigned i;assert(TcLiveProbe_Encode(&c,&s,p,sizeof(p)));assert(TcLiveProbe_Read(p,128,&c,6,10999,1000,&got) && got.head==800);memset(&got,0xa5,sizeof(got));before=got;for(i=0;i<128;i++)assert(!TcLiveProbe_Read(p,i,&c,6,10000,1000,&got) && !memcmp(&got,&before,sizeof(got)));assert(!TcLiveProbe_Read(p,128,&c,6,11001,1000,&got));assert(!TcLiveProbe_Read(p,128,&c,6,9999,1000,&got));assert(!TcLiveProbe_Read(p,128,&c,8,10000,1000,&got));assert(!TcLiveProbe_Read(p,128,&c,6,10000,999,&got));wrong=c;wrong.snapshot++;assert(!TcLiveProbe_Read(p,128,&wrong,6,10000,1000,&got));for(i=0;i<128;i++){p[i]^=1;assert(!TcLiveProbe_Read(p,128,&c,6,10000,1000,&got));p[i]^=1;}s.oldest=199;assert(!TcLiveProbe_Encode(&c,&s,p,sizeof(p)));s.oldest=401;s.head=1002;assert(!TcLiveProbe_Encode(&c,&s,p,sizeof(p)));puts("PASS same-host live probe: context/session binding, bounds, corruption, truncation and stale/future/foreign counter rejection");return 0;}

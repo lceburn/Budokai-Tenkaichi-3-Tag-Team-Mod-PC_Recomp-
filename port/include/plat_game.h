@@ -69,6 +69,7 @@ void *PortGame_CustomSlot(void *original, int slot);
 int PortGame_SaveCustom(void);
 void PortGame_ResetAnimations(void);
 void *PortGame_AnimationBuffer(void *original);
+void *PortGame_FindAnimationBuffer(void *original);
 int PortGame_AnimationCapacity(void);
 int PortGame_CheckAnimation(void *data, int size);
 #ifdef __cplusplus

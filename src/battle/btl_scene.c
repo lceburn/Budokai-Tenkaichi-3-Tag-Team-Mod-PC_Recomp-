@@ -183,6 +183,9 @@ void BtlScene_PostUpdate(void) {
     BtlTaskList_PostUpdate(gBtlScene->root);
     BtlScene_UpdateRecords();
     EftHit_SpawnImpacts();
+#ifdef PORT
+    { extern void TagCheckpointTaskInventory(void); TagCheckpointTaskInventory(); }
+#endif
 }
 
 /* Effect ownership is independent of the legacy scene reset mode numbers:

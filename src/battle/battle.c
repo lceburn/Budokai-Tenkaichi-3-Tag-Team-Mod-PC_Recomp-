@@ -253,6 +253,9 @@ s32 Battle_Update(void) {
         BtlObj_FinishVisibility(0);
     }
     BtlScene_SetSingleView(singleView);
+#ifdef PORT
+    { extern void TagCheckpointBoundaryAudit(void); TagCheckpointBoundaryAudit(); }
+#endif
     return singleView == 0;
 }
 

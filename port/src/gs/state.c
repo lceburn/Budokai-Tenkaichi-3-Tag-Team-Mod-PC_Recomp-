@@ -226,6 +226,8 @@ extern uint8_t *Port_GameStackTop(void);
 extern long Port_PadPlayPos(void);                         /* plat_stub.c */
 extern void Port_PadPlaySeek(long pos);
 
+#include "tag_checkpoint_audit.h"
+
 #define MAX_PARTS (MAX_REGIONS + 8)
 typedef struct Snapshot {
     struct { uint8_t *at; size_t n; uint8_t *copy; size_t cap; } part[MAX_PARTS];

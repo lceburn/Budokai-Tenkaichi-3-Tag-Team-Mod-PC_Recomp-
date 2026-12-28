@@ -33,6 +33,11 @@ int main(int argc,char **argv) {
     assert(ND_Dump(599,history[599%512].hash,0,1,2,!client,client,client?0:1,NULL));
     assert(!ND_Dump(599,1,2,3,4,0,0,1,NULL));
     ND_Reset(42);assert(!captured&&!history[599%512].valid&&!haveFrame);
+    assert(!ND_CheckpointDump("checkpoint-rng.txt"));record(7,0);
+    assert(!ND_CheckpointDump(NULL));assert(ND_CheckpointDump("checkpoint-rng.txt"));
+    assert(ND_CheckpointDump("checkpoint-rng.txt")); /* Resimulated boundary. */
+    {FILE *f=fopen("checkpoint-rng.txt","r");char line[1024];assert(f&&fgets(line,sizeof(line),f));assert(strstr(line,"mismatch_frame=7 current_frame=7"));fclose(f);}
+    ND_Reset(43);
     puts("PASS: bounded wrap, rollback replacement/future invalidation, all actors and RNG, input masks, first capture and round reset.");
     return 0;
 }

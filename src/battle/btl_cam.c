@@ -1096,6 +1096,31 @@ void CamShake_Calc(CamShake *shake, Vec4 *posOfs, Vec4 *rotOfs) {
         if (amp > 0.1f) {
             amp = 0.1f;
         }
+#ifdef PORT
+        /* Shake slots are local to the camera and may be absent on a late
+           receiver. Derive the visual jitter from the remaining shake time
+           without advancing the battle stream or adding rollback state. */
+        {
+            extern int TagNet_PrivateFfaPresentation(void);
+            if (TagNet_PrivateFfaPresentation()) {
+                union { f32 seconds; u32 bits; } seed;
+                s32 jitter[5];
+                u32 value;
+                seed.seconds = time;
+                value = seed.bits ^ (seed.bits >> 16);
+                for (i = 0; i < 5; ++i) {
+                    value = value * 1664525u + 1013904223u;
+                    jitter[i] = (s32)(value >> 24) - 0x7F;
+                }
+                rotOfs->x = jitter[0] * 0.0078125f * amp;
+                rotOfs->y = jitter[1] * 0.0078125f * amp;
+                posOfs->x = jitter[2] * 0.5f * amp;
+                posOfs->y = jitter[3] * 0.5f * amp;
+                posOfs->z = jitter[4] * 0.5f * amp;
+                return;
+            }
+        }
+#endif
         rotOfs->x = ((rand() & 0xFF) - 0x7F) * 0.0078125f * amp;
         rotOfs->y = ((rand() & 0xFF) - 0x7F) * 0.0078125f * amp;
         posOfs->x = ((rand() & 0xFF) - 0x7F) * 0.5f * amp;
@@ -1161,6 +1186,10 @@ s32 TagOnline_LocalActor(s32 fallback) {
     if(role>=0 && role<TN_PLAYERS && !TagNet_Observer())actor=TagTeam_ViewActor(role);
     else {
         TagNet_CopyConfig((u32)&c);chosen=TagNet_View();actor=0;
+        if(chosen>=TN_FIGHTERS && chosen<TN_FIGHTERS+TN_PLAYERS) {
+            actor=TagTeam_ControlActor(chosen-TN_FIGHTERS);
+            return actor>=0 && actor<c.size[0]+c.size[1]?TagFusion_Owner(actor):fallback;
+        }
         for(m=0;m<5;m++)for(t=0;t<2;t++)if(m<c.size[t]) {
             i=(t?c.size[0]:0)+m;if(i==chosen)goto found;
             actor++;
@@ -1194,7 +1223,7 @@ s32 TagOnline_BeginDraw(void) {
        client. Only an actual camera override may replace that view. */
     shared=nativeSharedActor>=0 || (DemoCam_IsActive() && !DemoCam_CameraBlocked());
     { extern void Port_TagViewTrace(s32,s32,s32,s32,s32,s32,s32);
-      Port_TagViewTrace(role,actor,TagTeam_ControlActor(role),TagTeam_CameraCount(),shared,nativeSharedActor,TagNet_IsPractice()); }
+      Port_TagViewTrace(role,actor,(u32)role<TN_PLAYERS?TagTeam_ControlActor(role):-1,TagTeam_CameraCount(),shared,nativeSharedActor,TagNet_IsPractice()); }
     /* Shared global scenes already have the correct native camera. */
     if(shared) {
         /* DemoCam applies its own View without replacing gBtlCam->cur.

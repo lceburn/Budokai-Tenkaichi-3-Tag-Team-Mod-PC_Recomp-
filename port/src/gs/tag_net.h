@@ -55,6 +55,7 @@ void TagNet_Party(int enabled);
 int TagNet_IsParty(void);
 int TagNet_IsPractice(void);
 int TagNet_Observer(void);
+int TagNet_CheckpointCatchup(void);
 void TagNet_ChooseMode(int mode);
 void TagNet_ChoosePreset(int mode,int preset);
 /* The host's mode menu: Team Battle with this many teams (2..5). */

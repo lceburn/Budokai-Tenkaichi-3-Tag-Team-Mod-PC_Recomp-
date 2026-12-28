@@ -1,6 +1,39 @@
 """Native rooms using actual player and spectator processes; no external server."""
 import os, pathlib, subprocess, time, argparse, re, signal, sys, hashlib
 p=argparse.ArgumentParser()
+p.add_argument('--edit-demo-copy',type=pathlib.Path)
+p.add_argument('--checkpoint-rejoin',action='store_true')
+p.add_argument('--checkpoint-drop-second',action='store_true')
+p.add_argument('--drop-confirmation',action='store_true')
+p.add_argument('--preview-role',choices=['host','player'])
+p.add_argument('--preview-server',action='store_true')
+p.add_argument('--drop-parallel',action='store_true')
+p.add_argument('--drop-recipient',action='store_true')
+p.add_argument('--drop-upload',action='store_true');p.add_argument('--drop-prebuild',action='store_true')
+p.add_argument('--concurrent-third',action='store_true')
+p.add_argument('--interrupt-third',action='store_true')
+p.add_argument('--ordered-custom',action='store_true')
+p.add_argument('--dual-sustain',action='store_true')
+p.add_argument('--checkpoint-vacate-first',action='store_true')
+p.add_argument('--repeat-at',type=int,choices=(4700,4820,5300),default=5300);p.add_argument('--repeat-seat',action='store_true')
+p.add_argument('--checkpoint-reclaim',action='store_true')
+p.add_argument('--checkpoint-dual',action='store_true')
+p.add_argument('--checkpoint-overlap',action='store_true')
+p.add_argument('--checkpoint-fourth',action='store_true')
+p.add_argument('--checkpoint-third',action='store_true')
+p.add_argument('--checkpoint-direct-source',action='store_true',help='Private archive-free producer and whole-packet first observer')
+p.add_argument('--checkpoint-direct-entry',type=int,choices=range(1,33),default=1)
+p.add_argument("--checkpoint-fresh-apply",type=int,choices=range(31,901),default=0,help="Second observer applies this later source tick and follows checked native replay")
+p.add_argument('--checkpoint-dynamic-source',action='store_true',help='Read the applied source tick from the native bind record for periodic capture tests')
+p.add_argument('--checkpoint-verify-end',type=int,choices=(900,1200,1800,2100,2400,3000,3600,4800),default=900)
+p.add_argument('--checkpoint-fresh-wait-serial',type=int,choices=(2,3,4,6),default=2,help='Wait for this generation before starting the newer observer')
+p.add_argument('--checkpoint-fresh-watch',action='store_true',help='Second transport-only observer arrives after a genuinely newer checkpoint is published')
+p.add_argument('--checkpoint-watch-expire',action='store_true',help='Require spectator-only disconnection after stream expiry')
+p.add_argument('--checkpoint-watch-follow',action='store_true',help='Require resumed native TCP simulation after the verified endpoint')
+p.add_argument('--checkpoint-watch-apply',action='store_true',help='Private direct-TCP native restore endpoint fixture')
+p.add_argument('--checkpoint-watch-reject',action='store_true',help='Require the private bootstrap to be refused while original players continue')
+p.add_argument('--checkpoint-watch',action='store_true',help='Private mid-match transport-only checkpoint observer fixture')
+p.add_argument('--finish-file',type=pathlib.Path,help='Private coordinator completion signal; clients keep playing until it appears')
 p.add_argument('--bt4', action='store_true')
 p.add_argument('--creator', action='store_true', help='Keep native creator enabled while testing disc-only online fighters')
 p.add_argument('--exe',type=pathlib.Path,help='Native executable to exercise')
@@ -82,12 +115,15 @@ p.add_argument('--client-setting',action='append',default=[],metavar='CLIENT:KEY
 p.add_argument('--client-env',action='append',default=[],metavar='CLIENT:NAME=VALUE',help='Diagnostic environment override for one isolated test client')
 p.add_argument('--env', action='append', default=[], metavar='NAME=VALUE', help='One more environment variable for every client (diagnostic switches)')
 a=p.parse_args()
+if a.checkpoint_rejoin:assert a.checkpoint_direct_source and a.checkpoint_direct_entry==1 and a.checkpoint_verify_end in (2400,3000,3600,4800)
+if a.checkpoint_direct_source:assert a.checkpoint_watch and a.case==103 and a.spectators==1 and a.finish_file and a.checkpoint_watch_apply and a.checkpoint_watch_follow
+
 differ=a.differ or a.team_differ
 assert not a.teams or (a.party and a.rounds and a.party_mode==0) or a.host_pad
 if a.size is None:a.size='2,2' if a.case in (6,7) else '5,5'
 # The host waits on the setup page only while the first guest has not claimed a fighter.
 assert not a.join_in_setup or (a.party and a.rounds and a.no_fighter=='guest' and a.players==3)
-root=pathlib.Path(__file__).resolve().parents[2]
+root=pathlib.Path(sys.executable).resolve().parents[1] if getattr(sys,'frozen',False) else pathlib.Path(__file__).resolve().parents[2]
 exe=(a.exe or root/'port/build/bt3.exe').resolve()
 out=root/'port/build/tag-online'/a.label
 out.mkdir(parents=True,exist_ok=True)
@@ -213,7 +249,22 @@ def library_hashes(path):
     return {p.relative_to(path).as_posix():hashlib.sha256(p.read_bytes()).hexdigest()
             for p in path.rglob('*') if p.is_file()} if path.exists() else {}
 
+custom_progress={}
+def note_custom(name,text):
+    if name not in custom_progress:return
+    start,steps=custom_progress[name]
+    # A returning client can replay the departed player's attack first.
+    while steps and steps[0][0] in text:
+        if steps[0][1]=='fire' and 'seat relay: KI ACTION' not in text.partition('checkpoint observer: AUTO VERIFIED')[2]:break
+        _,label=steps.pop(0)
+        print(f'Custom {name} {label} seconds={time.monotonic()-start:.3f}',flush=True)
+    if not steps:del custom_progress[name]
+
 def spawn(name):
+    if a.checkpoint_rejoin and name.startswith('watch'):
+        custom_progress[name]=(time.monotonic(),[('checkpoint wire clock: PASS','wire'),
+            ('checkpoint whole fresh bind: PASS','restore'),('checkpoint observer: AUTO VERIFIED','verified'),
+            ('seat relay: KI ACTION','fire')])
     e=env.copy();e['BT3_SAVES']=str(out/('saves-'+name));e['BT3_SETTINGS']=str(settings_file(name))
     for item in a.client_data:
         client,path=item.split('=',1)
@@ -271,10 +322,10 @@ def spawn(name):
     for shot in a.capture:
         if shot.split(':')[0]==name:e.update(BT3_GS='gpu',BT3_UI_SHOT_MS=shot.split(':')[1]+':'+(out/(name+'.ppm')).relative_to(root).as_posix())
     if name=='host' and a.host_spectator:e['BT3_TAG_TEST_HOST_SPECTATOR']='1'
-    e['BT3_TAG_HOST' if name=='host' else 'BT3_TAG_WATCH' if name.startswith('watch') else 'BT3_TAG_JOIN']=str(a.port) if name=='host' else '127.0.0.1:'+str(join_port)
+    e['BT3_TAG_HOST' if name=='host' else 'BT3_TAG_WATCH' if name.startswith('watch') else 'BT3_TAG_JOIN']=str(a.port) if name=='host' else (e.get('BT3_PREVIEW_ADDRESS','127.0.0.1') if a.preview_role else '127.0.0.1')+':'+str(join_port)
     log=out/(('bt4-' if a.bt4 else 'bt3-')+name+'.log')
     f=log.open('w');proc=subprocess.Popen([str(exe)],cwd=root,env=e,stdout=f,stderr=f)
-    jobs.append((name,proc,f,log));started[name]=time.time()
+    jobs.append((name,proc,f,log));started[name]=time.time();(out/(name+'.pid')).write_text(str(proc.pid))
     return proc,log
 
 def return_complete(content):
@@ -287,7 +338,35 @@ def return_complete(content):
 try:
     roles=['host']+['watch'+str(i) for i in range(a.spectators)]+(['guest'] if a.players>1 or a.host_spectator else [])
     roles+=['player'+str(i) for i in range(2,a.players+int(a.host_spectator))]
+    if a.checkpoint_watch:
+        assert not a.party and a.players==2 and a.spectators==(2 if a.checkpoint_fresh_watch else 1) and a.case==103
+        roles=['host','guest','watch0']+(['watch1'] if a.checkpoint_fresh_watch or a.checkpoint_dual else [])
+    if a.preview_role:
+        assert a.checkpoint_direct_source and env.get('BT3_LOCAL_RELAY_DEMO') and not a.preview_server
+        roles=['host','guest'] if a.preview_role=='host' else ['watch0']
     for name in roles:
+        if a.checkpoint_fresh_watch and name=='watch1':
+            until=time.time()+90
+            publication='checkpoint fresh wire: PUBLISHED serial='+str(a.checkpoint_fresh_wait_serial)+' '
+            while time.time()<until and publication not in jobs[0][3].read_text(errors='replace'):
+                assert not (a.finish_file and a.finish_file.exists()), 'Coordinator stopped before newer generation publication'
+                time.sleep(.02)
+            assert publication in jobs[0][3].read_text(errors='replace'),'Source did not publish requested generation'
+        if a.checkpoint_watch and name=='watch0' and not a.preview_role:
+            until=time.time()+90
+            point=('checkpoint fresh wire: PUBLISHED serial='+str(a.checkpoint_direct_entry)+' ') if a.checkpoint_direct_source else 'checkpoint history: battleTick=618 '
+            while time.time()<until and point not in jobs[0][3].read_text(errors='replace'):time.sleep(.05)
+            assert point in jobs[0][3].read_text(errors='replace'),'Source did not reach live bootstrap point'
+            if a.preview_server:
+                assert a.checkpoint_direct_source and a.finish_file and len(jobs)==2
+                ready=out/'server.ready'
+                ready.touch(exist_ok=False)
+                while not (out/'join.request').exists():
+                    if a.finish_file.exists():raise SystemExit(0)
+                    assert all(proc.poll() is None for _,proc,_,_ in jobs),'Source exited while waiting for join'
+                    time.sleep(.05)
+                history=jobs[0][3].read_text(errors='replace')
+                print('Preview join requested at generation',history.count('checkpoint fresh wire: PUBLISHED serial='),flush=True)
         if a.join_in_setup and name=='player2':
             until=time.time()+90
             while time.time()<until and 'Choose teams.' not in jobs[0][3].read_text(errors='replace'):time.sleep(.1)
@@ -301,7 +380,79 @@ try:
                 return ('frame 600,' in content.rsplit('Loading the match...',1)[-1] and content.count('Loading the match...')==2) if a.join_in_match else 'frame 1200,' in content
             while time.time()<until and not all(join_point(log) for _,_,_,log in jobs):time.sleep(.1)
             assert all(join_point(log) for _,_,_,log in jobs), 'Initial clients did not reach the join point'
-        proc,log=spawn(name);time.sleep(0.6)
+        if name=='watch0' and a.checkpoint_rejoin:
+            arrivals=['watchEarly','watchMiddle'] if a.checkpoint_third else ['watchEarly']
+            if a.checkpoint_fourth:arrivals.append('watchFallback')
+            if a.checkpoint_overlap:
+                pending={}
+                for order,client in enumerate(arrivals+[name],1):
+                    pending[client]=spawn(client)
+                    deadline=time.monotonic()+30
+                    marker='FFA queue '+('promote' if order==1 else 'wait')+' order='+str(order)+' '
+                    while marker not in jobs[0][3].read_text(errors='replace'):
+                        assert time.monotonic()<deadline and pending[client][0].poll() is None,marker
+                        time.sleep(.02)
+                # Remove departing clients from the end, keeping watch0 alive.
+                jobs[-len(pending):]=reversed(jobs[-len(pending):])
+                queued=pending[name]
+            for ticket,arrival in enumerate(arrivals,1):
+                early,path=pending[arrival] if a.checkpoint_overlap else spawn(arrival)
+                until=time.monotonic()+100
+                while time.monotonic()<until:
+                    assert early.poll() is None and not a.finish_file.exists()
+                    text=path.read_text(errors='replace')
+                    note_custom(arrival,text)
+                    if 'checkpoint observer: AUTO VERIFIED' in text and 'seat relay: KI ACTION' in text.split('checkpoint observer: AUTO VERIFIED')[-1]:break
+                    time.sleep(.05)
+                assert 'checkpoint observer: AUTO VERIFIED' in text and 'seat relay: KI ACTION' in text and 'FAIL' not in text
+                early.terminate();early.wait(timeout=10)
+                jobs[-1][2].close();jobs.pop()
+                until=time.monotonic()+10
+                while time.monotonic()<until:
+                    if jobs[0][3].read_text(errors='replace').count('checkpoint observer: DETACHED mask=7')==ticket:break
+                    time.sleep(.05)
+                assert jobs[0][3].read_text(errors='replace').count('checkpoint observer: DETACHED mask=7')==ticket
+                print('PASS disconnected active controller',ticket,flush=True)
+                if a.edit_demo_copy:
+                    from tag_demo_library import pack
+                    d=a.edit_demo_copy.resolve()
+                    assert d.parent==pathlib.Path('port/build/checkpoint-probe').resolve() and d.name.startswith('edit-demo-')
+                    from tag_demo_library import edit_test_copy
+                    if ticket==1:
+                        fresh=edit_test_copy(d)
+                    else:
+                        (d/'mods/enabled.txt').write_text('Slot01\n')
+                        fresh=pack(d,0,d,'Slot 01')
+                    for key,ext in [('WARRIOR_FILE','wnp'),('RECIPE_PATH','wnr')]:
+                        prefix=('watchMiddle' if ticket==1 else 'watch0')+':BT3_CHECKPOINT_'+key+'='
+                        old,=[v for v in a.client_env if v.startswith(prefix)]
+                        new=fresh/('selected.'+ext)
+                        assert new.read_bytes()==pathlib.Path(old[len(prefix):]).read_bytes()
+                        a.client_env[a.client_env.index(old)]=prefix+str(new)
+                    print('PASS freshly exported edit after detach',flush=True)
+        if a.checkpoint_reclaim and name=='watch0':name='watchEarly'
+        if name=='watch1' and a.drop_prebuild:
+            assert a.concurrent_third and a.ordered_custom
+            for order in (2,3):
+                victim,path=spawn(name)
+                deadline=time.monotonic()+20
+                for marker in (f'FFA prebuild order={order} ',f'FFA retired prebuild order={order} '):
+                    while marker not in jobs[0][3].read_text(errors='replace'):
+                        assert time.monotonic()<deadline,marker
+                        time.sleep(.005)
+                    if marker.startswith('FFA prebuild order'):
+                        victim.terminate()
+                        victim.wait(timeout=10)
+                        jobs.pop()[2].close()
+                        path.rename(path.with_suffix(f'.aborted-{order}.log'))
+                print('Retired queued build',order,flush=True)
+        proc,log=queued if a.checkpoint_overlap and name=='watch0' else spawn(name)
+        if a.ordered_custom and name=='watchEarly':
+            deadline=time.monotonic()+60
+            while 'FFA queue promote order=1 ' not in jobs[0][3].read_text(errors='replace'):
+                assert proc.poll() is None and time.monotonic()<deadline
+                time.sleep(.02)
+        if not (a.checkpoint_dual and name in ('watch0','watchEarly')):time.sleep(0.6)
         if name=='host':
             wait=time.time()+a.startup_timeout
             while proc.poll() is None and time.time()<wait and 'Room open.' not in log.read_text(errors='replace'):time.sleep(.2)
@@ -315,8 +466,142 @@ try:
                 wait=time.time()+10
                 while time.time()<wait and 'listening' not in (out/'proxy.log').read_text(errors='replace'):time.sleep(.05)
                 assert proxy.poll() is None and 'listening' in (out/'proxy.log').read_text(errors='replace'),'The delay proxy did not start'
+    checkpoint_detached=None
     end=time.time()+a.timeout
+    replacement_started=None
+    if a.concurrent_third:
+        assert a.checkpoint_reclaim and a.checkpoint_dual and jobs[-1][0]=='watch1'
+        if a.drop_upload:
+            victim,path=spawn('watch0')
+            deadline=time.monotonic()+35
+            for marker in ('FFA queued progress order=3 ', 'FFA retired prebuild order=3 '):
+                while marker not in jobs[0][3].read_text(errors='replace'):
+                    assert time.monotonic()<deadline,marker
+                    time.sleep(.005)
+                if marker.startswith('FFA queued progress'):
+                    victim.terminate()
+                    victim.wait(timeout=10)
+                    jobs.pop()[2].close()
+                    path.rename(path.with_suffix('.aborted-upload.log'))
+            print('Retired partial queued upload',flush=True)
+        desired=2 if a.drop_parallel else 4
+        replacement_steps=['checkpoint wire clock: PASS','checkpoint whole fresh bind: PASS','adaptive seat: proof','dual control seat=']
+        replacement_started=time.monotonic()
+        spawn('watch0')
+        if a.drop_parallel:
+            deadline=time.monotonic()+45
+            while jobs[0][3].read_text(errors='replace').count('FFA parallel started index=')<3:
+                assert time.monotonic()<deadline,'Three transfers never started'
+                time.sleep(.01)
+            index,=[i for i,(role,_,_,log) in enumerate(jobs) if role in ('watchEarly','watch1') and 'dual control seat=2 ' in log.read_text(errors='replace')]
+            _,victim,handle,_=jobs.pop(index)
+            victim.terminate();victim.wait(timeout=10);handle.close()
+            print('Disconnected seat 2 during parallel transfer',flush=True)
+    if a.preview_role:
+        while time.time()<end:
+            if a.finish_file.exists():
+                completed=True
+                raise SystemExit(0)
+            for role,child,_,path in jobs:
+                if child.poll() is not None:
+                    if role=='watch0' and child.returncode==0:
+                        completed=True
+                        raise SystemExit(0)
+                    raise RuntimeError(f'{role} exited, see {path}')
+            time.sleep(.1)
+        raise TimeoutError('Preview ran past its limit')
     while any(proc.poll() is None for _,proc,_,_ in jobs) and time.time()<end:
+        if env.get('BT3_LOCAL_RELAY_DEMO') and any(name=='watch0' and proc.poll() is not None for name,proc,_,_ in jobs):
+            if any(name=='watch0' and proc.returncode==0 for name,proc,_,_ in jobs):
+                print('Local demo window closed by player.',flush=True)
+                raise SystemExit(22)
+            raise RuntimeError('Local demo client exited unexpectedly.')
+        if 'watch0' in custom_progress and jobs[-1][0]=='watch0':
+            note_custom('watch0',jobs[-1][3].read_text(errors='replace'))
+        if a.repeat_seat and jobs[-1][0]=='watchMiddle' and replacement_started is None:
+            history=jobs[0][3].read_text(errors='replace')
+            departure=f'dual leave seat={desired} '
+            if departure in history and any(int(t)>=a.repeat_at for t in re.findall(rf'dual shot seat={5-desired} at=(\d+)',history.split(departure)[-1])):
+                replacement_steps=['checkpoint wire clock: PASS','checkpoint whole fresh bind: PASS','adaptive seat: proof','dual control seat=']
+                replacement_started=time.monotonic()
+                spawn('watch0')
+        if replacement_started is not None:
+            client_log=jobs[-1][3].read_text(errors='replace')
+            while replacement_steps and replacement_steps[0] in client_log:
+                marker=replacement_steps.pop(0)
+                print(f'Replacement {marker} seconds={time.monotonic()-replacement_started:.3f}',flush=True)
+            after_drop=jobs[0][3].read_text(errors='replace').split('dual drop seat=',1)[-1]
+            if a.repeat_seat and jobs[-1][0]=='watch0':
+                after_drop=after_drop.split(f'dual leave seat={desired} ')[-1]
+            if f'dual shot seat={desired} ' in after_drop:
+                print(f'Replacement spawn to first applied fire seat={desired} seconds={time.monotonic()-replacement_started:.3f}',flush=True)
+                replacement_started=None
+        if a.checkpoint_drop_second and jobs[-1][0]=='watch1':
+            host_text=jobs[0][3].read_text(errors='replace')
+            def ready_to_drop(seat):
+                if not a.dual_sustain:return f'dual shot seat={seat} ' in host_text
+                hits=[int(t) for t in re.findall(rf'dual shot seat={seat} at=(\d+)',host_text)]
+                return hits and max(hits)-min(hits)>=128
+            if all(ready_to_drop(i) for i in (2,3)):
+                if a.drop_recipient:
+                    desired=2
+                    replacement_steps=['checkpoint wire clock: PASS','checkpoint whole fresh bind: PASS','adaptive seat: proof','dual control seat=']
+                    replacement_started=time.monotonic()
+                    spawn('watch0')
+                    deadline=time.monotonic()+45
+                    marker='FFA challenge ticket=3 ' if a.drop_confirmation else 'FFA member forwarding seat=2 '
+                    while marker not in jobs[0][3].read_text(errors='replace'):
+                        assert time.monotonic()<deadline,'Receiver never requested file'
+                        time.sleep(.01)
+                    index,=[i for i,(role,_,_,log) in enumerate(jobs) if role in ('watchEarly','watch1') and 'dual control seat=2 ' in log.read_text(errors='replace')]
+                    if a.drop_confirmation:
+                        while 'FFA test withholding confirmation ticket=3' not in jobs[index][3].read_text(errors='replace'):
+                            assert time.monotonic()<deadline,'Missing withheld confirmation'
+                            time.sleep(.01)
+                        time.sleep(.1)
+                    _,victim,handle,_=jobs.pop(index)
+                    victim.terminate();victim.wait(timeout=10);handle.close()
+                    print('Disconnected recipient during confirmation' if a.drop_confirmation else 'Disconnected recipient during file delivery',flush=True)
+                    continue
+                if a.interrupt_third:
+                    # Kill only the uploader before its package completes.
+                    for started_marker,cleaned_marker in (
+                        ('FFA upload started bytes=', 'FFA partial upload discarded'),
+                        ('FFA forwarding requested frame=', 'FFA abandoned stream drained')):
+                        victim,path=spawn('watch0')
+                        deadline=time.monotonic()+35
+                        for marker in (started_marker,cleaned_marker):
+                            while marker not in jobs[0][3].read_text(errors='replace'):
+                                assert time.monotonic()<deadline,marker
+                                time.sleep(.01)
+                            if marker==started_marker:
+                                assert victim.poll() is None
+                                victim.terminate();victim.wait(timeout=10)
+                                jobs.pop()[2].close()
+                        print('PASS',cleaned_marker,flush=True)
+                    desired=4
+                    replacement_steps=['checkpoint wire clock: PASS','checkpoint whole fresh bind: PASS','adaptive seat: proof','dual control seat=']
+                    replacement_started=time.monotonic()
+                    spawn('watch0')
+                    continue
+                if a.checkpoint_reclaim:
+                    desired=2 if a.checkpoint_vacate_first else 3
+                    if f'dual control seat={desired} ' in jobs[-2][3].read_text(errors='replace'):
+                        jobs[-1],jobs[-2]=jobs[-2],jobs[-1]
+                    assert f'dual control seat={desired} ' in jobs[-1][3].read_text(errors='replace')
+                _,victim,handle,path=jobs[-1]
+                if 'dual control seat=' in path.read_text(errors='replace'):
+                    assert victim.poll() is None
+                    victim.terminate();victim.wait(timeout=10);handle.close();jobs.pop()
+                    print('Dropped selected client with both seats firing',flush=True)
+                    if a.checkpoint_reclaim:
+                        until=time.monotonic()+10
+                        while 'dual drop seat=' not in jobs[0][3].read_text(errors='replace'):
+                            assert time.monotonic()<until,'No disconnect observed'
+                            time.sleep(.02)
+                        replacement_steps=['checkpoint wire clock: PASS','checkpoint whole fresh bind: PASS','adaptive seat: proof','dual control seat=']
+                        replacement_started=time.monotonic()
+                        spawn('watchMiddle' if a.repeat_seat else 'watch0')
         if watched:
             note()
             contents={name:log.read_text(errors='replace') for name,_,_,log in jobs}
@@ -366,7 +651,22 @@ try:
         # across rounds, and can exit before a room return completes. The
         # harness owns this deadline and waits for every client's actual
         # confirmed frames and the requested gameplay checks instead.
-        if not a.party and not a.rounds and not a.disconnect:
+        if a.checkpoint_watch and not a.checkpoint_direct_source:
+            contents={name:log.read_text(errors='replace') for name,_,_,log in jobs}
+            applied=re.findall(r'checkpoint whole fresh bind: PASS source_tick=(\d+)',contents.get('watch1',''))
+            fresh_tick=int(applied[-1]) if a.checkpoint_dynamic_source and applied else (0 if a.checkpoint_dynamic_source else a.checkpoint_fresh_apply)
+            fresh_done=not a.checkpoint_fresh_watch or ((('checkpoint observer: APPLY VERIFIED through_delta='+str(2*(a.checkpoint_verify_end-fresh_tick))) in contents['watch1'] and 'checkpoint observer: FOLLOW PROGRESS' in contents['watch1']) if a.checkpoint_fresh_apply else 'checkpoint observer: PREFETCH PASS rows=1024 mask=3 frame=0' in contents['watch1'])
+            if checkpoint_detached is None and fresh_done and (('checkpoint observer: REFRESH REQUIRED' in contents['watch0']) if a.checkpoint_watch_expire else (('Experimental checkpoint observer is unavailable.' in contents['watch0']) if a.checkpoint_watch_reject else ((('checkpoint observer: APPLY VERIFIED' in contents['watch0'] and ('checkpoint observer: FOLLOW PROGRESS' if a.checkpoint_watch_follow else 'checkpoint feed: DELIVERY FOLLOW PASS rows=1024') in contents['watch0']) if a.checkpoint_watch_apply else 'checkpoint observer: PREFETCH PASS' in contents['watch0']) and contents['host'].count('checkpoint observer: BLOCKED')==4))):
+                checkpoint_detached={name:confirmed_blank(name,contents[name]) for name in ('host','guest')}
+                for name,proc,_,_ in jobs:
+                    if name=='watch0' or (a.checkpoint_fresh_watch and name=='watch1'):proc.terminate()
+            if checkpoint_detached is not None and (a.checkpoint_watch_reject or 'checkpoint observer: DETACHED mask=3' in contents['host']):
+                assert all(proc.poll() is None for name,proc,_,_ in jobs if name in ('host','guest')),'Observer departure stopped a player'
+                if all(confirmed_blank(name,contents[name])>=checkpoint_detached[name]+600 and ('checkpoint continuation: CAPTURE PASS through='+(str(a.checkpoint_verify_end) if a.checkpoint_watch_follow else '600')) in contents[name] for name in ('host','guest')):
+                    print('PASS bootstrap observer '+('refused' if a.checkpoint_watch_reject else 'detached')+'; both original players confirmed at least 600 more frames',checkpoint_detached,flush=True)
+                    completed=True;break
+        if a.finish_file and a.finish_file.exists():completed=True;break
+        if not a.checkpoint_watch and not a.finish_file and not a.party and not a.rounds and not a.disconnect:
             contents=[log.read_text(errors='replace') for _,_,_,log in jobs]
             samples=[re.findall(r'frame (\d+), confirmed (\d+),',s) for s in contents]
             if all(rows and int(rows[-1][1])>=max(600,a.frames) for rows in samples) and all(all(marker in s for marker in expected.get(a.case,[])) for s in contents):
@@ -400,7 +700,10 @@ finally:
         for at,name,line in timeline:print('  %7.1f%s  %-8s %s'%(at-began,' (+%.1f)'%(at-frozen_at) if frozen_at and at>=frozen_at else '',name,line),flush=True)
         for name,_,_,log in jobs:
             if log.exists():print('  CONFIRMED %-8s %d at the trigger, %d at the end'%(name,base.get(name,0),confirmed_blank(name,log.read_text(errors='replace'))),flush=True)
-    for name,proc,f,log in jobs:
+    # Close the live reader before its producer so a normal harness stop
+    # cannot be misreported as a missing confirmed input.
+    cleanup=sorted(jobs,key=lambda job:job[0]!='watch0') if a.checkpoint_direct_source else jobs
+    for name,proc,f,log in cleanup:
         timed=proc.poll() is None;used[name]=(cpu_seconds(proc),time.time()-started[name])
         if timed and not completed:print('HARNESS DEADLINE:',name,flush=True)
         if timed:proc.terminate()
@@ -470,6 +773,41 @@ for name,proc,_,log in jobs:
         assert 'custom assets: restored local registry and removed temporary room' in content,(log,'room cleanup did not complete')
     for unwanted in a.reject:
         if unwanted.split(':',1)[0]==name:assert unwanted.split(':',1)[1] not in content,(log,unwanted)
+    if a.checkpoint_fresh_watch and name=='watch1':
+        applied=re.findall(r'checkpoint whole fresh bind: PASS source_tick=(\d+)',content)
+        fresh_tick=int(applied[-1]) if a.checkpoint_dynamic_source and applied else a.checkpoint_fresh_apply
+        initial_tick=87
+        if 'host:BT3_CHECKPOINT_NATURAL_PRODUCER_TEST=1' in a.client_env:
+            source_log=next(path for role,_,_,path in jobs if role=='host').read_text(errors='replace')
+            published=re.findall(r'checkpoint fresh wire: PUBLISHED serial=2 boundary=(\d+) tick=(\d+)',source_log);assert len(published)==1
+            initial_tick=int(published[0][1]);assert initial_tick>=31
+            clocks=[tuple(map(int,x)) for x in re.findall(r'checkpoint wire clock: PASS serial=(\d+) source_tick=(\d+) boundary=(\d+)',content)]
+            assert clocks and applied and clocks[-1][1]==int(applied[-1]) and clocks[0][1]>=initial_tick
+        if a.checkpoint_dynamic_source:assert applied and initial_tick<=int(applied[-1])<=(a.checkpoint_verify_end if a.checkpoint_verify_end in (2400,3000,3600,4800) else 1200 if a.checkpoint_verify_end==1800 else 900)
+
+        assert (('checkpoint observer: APPLY VERIFIED through_delta='+str(2*(a.checkpoint_verify_end-fresh_tick))) in content and 'tagnet test: PASS 7330' in content) if a.checkpoint_fresh_apply else 'checkpoint observer: PREFETCH PASS rows=1024 mask=3 frame=0' in content,log
+        assert 'Match started.' not in content,log
+        continue
+    if a.checkpoint_reclaim and name in ('watchEarly','watch1'):
+        assert 'AUTO VERIFIED' in content and 'FOLLOW PROGRESS' in content and 'FAIL' not in content
+        continue
+    if a.checkpoint_direct_source and (name=='watch0' or (a.repeat_seat and name=='watchMiddle') or (a.checkpoint_dual and name=='watch1')):
+        clocks=re.findall(r'checkpoint wire clock: PASS serial=(\d+) source_tick=(\d+) boundary=(\d+)',content)
+        assert (len(clocks)==1 or (1<len(clocks)<=3 and 'checkpoint warm recovery: PASS' in content)) and int(clocks[0][0])>=a.checkpoint_direct_entry and int(clocks[0][1])>=31
+        assert 'checkpoint observer: AUTO VERIFIED' in content and 'checkpoint observer: FOLLOW PROGRESS' in content and 'tagnet test: PASS 7330' in content
+        assert 'checkpoint observer: APPLY VERIFIED through_delta='+str(2*(a.checkpoint_verify_end-int(clocks[-1][1]))) in content
+        assert 'Match started.' not in content
+        continue
+    if a.checkpoint_watch and name=='watch0':
+        if a.checkpoint_watch_reject:
+            assert 'Experimental checkpoint observer is unavailable.' in content and 'checkpoint observer: PRELOADED' not in content,log
+        elif a.checkpoint_watch_expire:
+            assert 'checkpoint observer: REFRESH REQUIRED' in content and 'FOLLOW PROGRESS' not in content,log
+        elif a.checkpoint_watch_apply:
+            assert ('checkpoint observer: APPLY VERIFIED through_delta='+(str(2*(a.checkpoint_verify_end-30)) if a.checkpoint_watch_follow else '1140')) in content and 'tagnet test: PASS 7330' in content,log
+        else:assert 'checkpoint observer: PRELOADED' in content and 'checkpoint observer: PREFETCH PASS' in content,log
+        assert 'frame 600,' not in content and 'Match started.' not in content,log
+        continue
     if (a.join_in_match or a.join_after_round) and name=='player2':
         assert 'frame 600,' in content and (a.join_after_round or 'A match is in progress.' in content), log
         continue # This participant joins practice; it did not play the earlier team match.

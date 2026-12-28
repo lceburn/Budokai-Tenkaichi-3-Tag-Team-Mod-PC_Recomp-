@@ -544,6 +544,18 @@ void EftAura_GetFlameSideDir(EftAura *aura, Vec4 *out, s32 objId, f32 power, f32
 
     side += gEftAuraCfg->unk1A0 * power * gEftAuraPrm->sideScale;
     BtlCharApi_GetDir(objId, &dir);
+#ifdef PORT
+    {
+        extern s32 TagNet_FixedAuraFacing(void);
+        if (TagNet_FixedAuraFacing() && dir.x >= -1.0f && dir.x <= 1.0f &&
+            dir.z >= -1.0f && dir.z <= 1.0f) {
+            /* Only the private FFA flame uses fixed-point facing. Never
+               modify the movement vector or the random sequence. */
+            dir.x = (s32)(dir.x * 65536.0f + (dir.x < 0 ? -0.5f : 0.5f)) / 65536.0f;
+            dir.z = (s32)(dir.z * 65536.0f + (dir.z < 0 ? -0.5f : 0.5f)) / 65536.0f;
+        }
+    }
+#endif
     dir.y = 0.0f;
     dir.w = one;
     Vec3_Normalize(&dir, &dir);

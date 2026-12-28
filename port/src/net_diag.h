@@ -18,4 +18,6 @@ void ND_Audit(int,const void *,unsigned);
 void ND_End(uint64_t);
 void ND_Inputs(unsigned,unsigned,unsigned,const unsigned char *,const unsigned char *);
 int ND_Dump(unsigned,uint64_t,uint64_t,uint64_t,uint64_t,int,int,int,void (*)(FILE *));
+/* Explicit local checkpoint investigation, using a caller-selected output. */
+int ND_CheckpointDump(const char *);
 #endif

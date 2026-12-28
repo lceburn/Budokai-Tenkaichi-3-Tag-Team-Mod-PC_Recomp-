@@ -26,6 +26,7 @@
 #include "battle/tag_squad.h"
 #include "sys/pad.h"
 #include "sys/save.h"
+#include "../../port/include/tag_checkpoint_control.h"
 #include "../../port/src/gs/tag_net.h"
 
 extern void *memset(void *, s32, u32);
@@ -1093,5 +1094,41 @@ s32 TagTeam_CheckEnd(s32 timeUp) {
     result->reason = timeUp ? BTL_REASON_TIME_UP : BTL_REASON_KO;
     result->winner = best<0 || (timeUp && tied) ? BTL_RESULT_DRAW : (best&1) ? BTL_RESULT_WIN_P2 : BTL_RESULT_WIN_P1;
     return 1;
+}
+/* Trusted local checkpoint fixture only. No room/network entry point. */
+extern s32 Port_CheckpointControlMode(void),Port_CheckpointUndoRemember(u32,u32);
+extern s32 TagCpu_CheckpointControl(TcControl *,s32);
+int TagTeam_CheckpointControl(TcControl *state,s32 apply){
+ s32 i,j,*field[11]={targets,unlocked,targetHeld,unlockHeld,stickLatch,stickNeutral,stickPending,stickR3,pressAttacker,tapTarget,tapLife};
+ if(!Port_CheckpointControlMode() || !TagTeam_Active() || count<1 || count>15 || !state)return 0;
+ /* Roster clock and BtlChar_Rand (unk18) drive shot spread independently
+    of the scene, effects and CPU random generators. */
+ if(!gBtlChars)return 0;
+ if(!apply){memset(state,0,sizeof(*state));state->count=count;
+  state->fighterFrame=gBtlChars->frame;state->fighterRandom=gBtlChars->unk18;
+ }
+ else if(state->count!=(u32)count || !TcControl_Valid(state))return 0;
+ for(i=0;i<count;i++){
+  BtlMgrChr *c=BtlChar_Get(i);BtlMgrMember *m;u32 *r=state->row[i];if(!c || c->curMember<0 || c->curMember>=c->memberCount || c->curMember>=5)return 0;m=&c->members[c->curMember];
+  if(apply){if(r[0]!=(u32)i || r[1]!=(u32)m->chara || r[2]!=(u32)m->costume || r[3]!=(u32)c->curMember || !Port_CheckpointUndoRemember((u32)c,0x1600))return 0;}
+  else{
+   /* BtlActBChr.animCycle selects one of four hit reactions. */
+   u32 cycle;__builtin_memcpy(&cycle,(u8 *)c+0xfb8,4);if(cycle>3)return 0;
+   state->staggerCycles|=cycle<<(2*i);
+   r[0]=i;r[1]=m->chara;r[2]=m->costume;r[3]=c->curMember;__builtin_memcpy(r+4,(u8 *)m+0xa0,4);for(j=0;j<11;j++)r[5+j]=field[j][i];}
+ }
+ if(!apply)return TagCpu_CheckpointControl(state,0) && TcControl_Valid(state);
+ for(j=0;j<11;j++)if(!Port_CheckpointUndoRemember((u32)field[j],sizeof(targets)))return 0;
+ if(!Port_CheckpointUndoRemember((u32)&gBtlChars->frame,4) ||
+    !Port_CheckpointUndoRemember((u32)&gBtlChars->unk18,4))return 0;
+ if(!TagCpu_CheckpointControl(state,1))return 0;
+ if(apply==3)return 1; /* Local whole-plan preflight and undo registration only. */
+ if(!TagCpu_CheckpointControl(state,2))return 0;
+ gBtlChars->frame=state->fighterFrame;gBtlChars->unk18=state->fighterRandom;
+ for(i=0;i<count;i++){BtlMgrChr *c=BtlChar_Get(i);
+  u32 cycle=(state->staggerCycles>>(2*i))&3;
+  __builtin_memcpy((u8 *)c+0xfb8,&cycle,4);
+  __builtin_memcpy((u8 *)&c->members[c->curMember]+0xa0,state->row[i]+4,4);for(j=0;j<11;j++)field[j][i]=state->row[i][5+j];}
+ return 1;
 }
 #endif

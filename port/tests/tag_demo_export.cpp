@@ -1,0 +1,52 @@
+// Read the enabled library through the game registry. Only write to the
+// private per-run directory supplied by the demo coordinator.
+#include "../include/plat_warriors.h"
+#include "../include/warrior_net_pack.h"
+#include "../include/warrior_net_recipe.h"
+#include <cstdio>
+#include <cstdlib>
+#include <fstream>
+#include "../src/gs/warrior_native_stock.h"
+#include <filesystem>
+extern "C" const char *Port_FileRoot(void){return std::getenv("BT3_DATA");}
+extern "C" void *Port_LowAlloc(size_t n){return std::malloc(n);}
+extern "C" int MenuLabels_MusicIds(const char *,int *,int){return 0;}
+int main(int argc,char **argv){
+    if(!Port_FileRoot() || (argc!=1 && argc!=3))return 1;
+    if(argc==3 && std::string(argv[1])=="--generate-test"){
+        auto root=std::filesystem::path(Port_FileRoot());
+        auto target=root/"mods"/"Edited";
+        if(std::filesystem::exists(target))return 7;
+        std::ifstream file(root/"mods"/"Slot01"/"warrior.txt");
+        std::string raw((std::istreambuf_iterator<char>(file)),{}),err;
+        WarriorRecipe::Document doc{raw};
+        if(!doc.valid(err) || !WarriorNativeStock::generate(root,doc,target,err)){
+            fprintf(stderr,"Generate failed: %s\n",err.c_str());return 8;
+        }
+        return 0;
+    }
+    int count=PortWarriors_LocalCount();
+    if(!count){std::fprintf(stderr,"No usable enabled fighters. %s\n",PortWarriors_Error());return 2;}
+    if(argc==1){
+        for(int i=0;i<count;i++)std::puts(PortWarriors_Name(i));
+        return 0;
+    }
+    int selected=std::atoi(argv[1]);
+    if(selected<0 || selected>=count)return 3;
+    unsigned char *full=nullptr,*recipe=nullptr;
+    unsigned size=0,bytes=0,base=0;
+    int n=WarriorNetPack_ExportLocal(selected,&full,&size,&base);
+    if(!n || WarriorNetPack_Check(full,size)!=n)return 4;
+    if(base){std::fprintf(stderr,"Choose the base fighter first. This demo currently starts with the first linked form.\n");return 5;}
+    int forms=WarriorNetRecipe_ExportLocal(selected,full,size,&recipe,&bytes);
+    auto dir=std::filesystem::path(argv[2]);
+    auto save=[&](const char *name,unsigned char *data,unsigned length){
+        std::ofstream out(dir/name,std::ios::binary);
+        out.write((const char *)data,length);out.close();return bool(out);
+    };
+    bool ok=save("selected.wnp",full,size);
+    if(forms==n)ok=ok && save("selected.wnr",recipe,bytes);
+    WarriorNetPack_Free(full);WarriorNetPack_Free(recipe);
+    if(!ok)return 6;
+    std::puts(PortWarriors_Name(selected));
+}

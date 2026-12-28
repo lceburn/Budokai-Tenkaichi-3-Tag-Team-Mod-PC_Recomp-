@@ -1866,6 +1866,18 @@ s32 BtlObjFace_CanStart(BobjFace *face, s32 state) {
     return 1;
 }
 
+/* Mouth track phase is presentation-local on late join. Avoid consuming
+   battle randomness when a local talking loop wraps at a different tick. */
+static s32 BtlObjFace_NextTalkPattern(BobjFace *face) {
+#ifdef PORT
+    extern s32 TagNet_PrivateFfaPresentation(void);
+    if (TagNet_PrivateFfaPresentation()) {
+        return face->talkCount != 7;
+    }
+#endif
+    return rand() & 1;
+}
+
 /* One update of the mouth: advances the talk pattern of the mode, then sets the jaw rotation (models with a jaw
    bone) or the mouth shape (models with mouth textures) from the pattern at the current time. */
 void BtlObjFace_Step(BobjObj *obj, BobjFace *face) {
@@ -1878,7 +1890,7 @@ void BtlObjFace_Step(BobjObj *obj, BobjFace *face) {
     case 3:
         face->talkTime += face->step;
         if (face->talkEnd <= face->talkTime) {
-            if (rand() & 1) {
+            if (BtlObjFace_NextTalkPattern(face)) {
                 face->talkCount = 7;
                 face->talkKeys = D_002C6C20;
             } else {
@@ -1899,7 +1911,7 @@ void BtlObjFace_Step(BobjObj *obj, BobjFace *face) {
         face->talkTime += face->step;
         if (face->talkEnd <= face->talkTime) {
             if (face->talkLoops++ < 3) {
-                if (rand() & 1) {
+                if (BtlObjFace_NextTalkPattern(face)) {
                     face->talkCount = 7;
                     face->talkKeys = D_002C6C20;
                 } else {

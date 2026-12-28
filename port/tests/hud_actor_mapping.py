@@ -18,7 +18,7 @@ def main():
     output=ROOT/'port/build/hud-actor-mapping.c'
     output.write_text('''#include <assert.h>
 typedef int s32;typedef unsigned u32;
-enum {TN_PLAYERS=10};
+enum {TN_PLAYERS=10,TN_FIGHTERS=10};
 typedef struct {int size[2];} TagNetConfig;
 static int active=1,online=1,role,observer,watch,own[10],target[10];
 static TagNetConfig config={{4,5}};
@@ -27,6 +27,7 @@ int TagNet_Active(void){return online;}
 int TagTeam_Active(void){return active;}
 int TagNet_Observer(void){return observer;}
 int TagTeam_ViewActor(int v){assert(v>=0 && v<10);return own[v];}
+int TagTeam_ControlActor(int slot){assert(slot>=0 && slot<10);return own[slot];}
 int TagNet_View(void){return watch;}
 int TagFusion_Owner(int actor){return actor;}
 void TagNet_CopyConfig(u32 ignored){(void)ignored;}
@@ -42,6 +43,9 @@ int main(void) {
     target[5]=-1;assert(TagTeam_ScriptHudActor(1)==-1);
     observer=1;watch=4;target[1]=6;
     assert(TagTeam_ScriptHudActor(0)==1 && TagTeam_ScriptHudActor(1)==6);
+    watch=TN_FIGHTERS+2;own[2]=7;target[7]=4;
+    assert(TagTeam_ScriptHudActor(0)==7 && TagTeam_ScriptHudActor(1)==4);
+    own[2]=-1;assert(TagOnline_LocalActor(3)==3);
     online=0;assert(TagTeam_ScriptHudActor(0)==2 && TagTeam_ScriptHudActor(1)==7);
     active=0;assert(TagTeam_ScriptHudActor(0)==0 && TagTeam_ScriptHudActor(1)==1);
 }

@@ -66,8 +66,10 @@ static const char *zw_help(s32 id) {
     case ZW_ANIM_VICTORY:return "Body animation played when the character wins.";
     case ZW_ANIM_TAUNT:return "Body animation played when the character taunts.";
     case ZW_STANCE:return "Standing body pose. Default follows Melee moves; a selected donor overrides it.";
-    case ZW_BLAST11:case ZW_BLAST12:case ZW_BLAST21:case ZW_BLAST22:case ZW_ULTIMATE:
-        return "Technique behavior and animation; its look and camera can be replaced separately.";
+    case ZW_BLAST11:case ZW_BLAST12:
+        return "Either Blast 1 fits either slot. L1/R1 switches the donor's first/second technique.";
+    case ZW_BLAST21:case ZW_BLAST22:case ZW_ULTIMATE:
+        return "L1/R1: donor Blast 2 first, second, or Ultimate. Look and camera stay separate.";
     case ZW_CAM_B21:case ZW_CAM_B22:case ZW_CAM_ULT_IN:case ZW_CAM_ULT_LOOP:
         return "Camera for this special attack; does not replace the technique or its effects.";
     case ZW_BLAST11FX:case ZW_BLAST12FX:case ZW_BLAST21FX:case ZW_BLAST22FX:case ZW_ULTIMATEFX:
@@ -395,7 +397,7 @@ static void zw_draw(void) {
         if(page==ZW_CHOOSE)Ps_Text(418,120,previewState==0 || previewState==1 || previewState==3?"Current design":previewState==-2?"Preview unavailable":"Updating preview...",.58f,84,2);
         if(page==ZW_CHOOSE) {
             Ps_Text(418,96,"Left/Right: page",.5f,84,2);
-            if(zwFields[field].kind==ZW_ATTACK){char slot[48];sprintf(slot,"L1/R1: slot %d",parameter);Ps_Text(418,108,slot,.5f,84,2);}
+            if(zwFields[field].kind==ZW_ATTACK){char slot[48];sprintf(slot,"L1/R1: %s",zw_attack_slots(field)==2?(parameter==1?"Blast 1 first":"Blast 1 second"):(parameter==1?"Blast 2 first":parameter==2?"Blast 2 second":"Ultimate"));Ps_Text(418,108,slot,.48f,84,2);}
         }
         Ps_Heading(16,65,(char *)zwFields[field].label,1.2f,300,0x80);
         count=page==ZW_FORMS?PortZwNative_Count()+1:choiceCount;first=choice/7*7;

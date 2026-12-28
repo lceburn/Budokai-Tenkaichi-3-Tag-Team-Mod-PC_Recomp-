@@ -2697,6 +2697,7 @@ static void spec_hold(const char *line) {
 
 /* 1 while a spectator runs blanks without picture and not held to real time, to catch up (plat_stub.c). */
 int Port_NetSpecSkip(void) {
+    if(TagNet_Enabled())return TagNet_CheckpointCatchup();
     return sMode == 3 && (sSpecSkip || sSpecNudge);
 }
 

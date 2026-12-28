@@ -937,11 +937,18 @@ s32 BtlSeq_WaveIntroPaused(s32 actor) {
 }
 #endif
 
+#ifdef PORT
+static int skipBattleIntro(void) {
+    extern int TagLobby_Practice(void), TagNet_ReplacementIntro(void);
+    return TagLobby_Practice() || TagNet_ReplacementIntro();
+}
+#endif
+
 /* State 1 enter: prepares the entrance lines; mode 1 has none and waits for the skip request. */
 s32 BtlSeqIntroTalk_Enter(BtlSeqTalkCtx *ctx) {
 #ifdef PORT
     ctx->waveIntro=0;
-    { extern int TagLobby_Practice(void); if(TagLobby_Practice()) {ctx->count=ctx->step=0;return 1;} }
+    { if(skipBattleIntro()) {ctx->count=ctx->step=0;return 1;} }
     ctx->count=Port_TagOption(TAG_OPT_EXTRA_INTROS)?TagTeam_Count():2;
 #endif
     if (Battle_GetMode() == 1) {
@@ -1272,7 +1279,7 @@ s32 BtlSeqWinTalk_Skip(BtlSeqTalkCtx *ctx) {
 s32 BtlSeqStageIntro_Enter(BtlSeqWaitCtx *ctx) {
     ctx->step = 0;
 #ifdef PORT
-    {extern int TagLobby_Practice(void);if(TagLobby_Practice())ctx->step=6;}
+    {if(skipBattleIntro())ctx->step=6;}
 #endif
     Battle_GetWork()->flags |= BATTLE_FLAG_DEMO;
     return 1;
@@ -1310,6 +1317,10 @@ s32 BtlSeqStageIntro_PreUpdate(BtlSeqWaitCtx *ctx) {
 
 /* State 0 update: steps on when a camera cut ends; goes to state 1 after the third or on the poll callback. */
 s32 BtlSeqStageIntro_Update(BtlSeqWaitCtx *ctx) {
+#ifdef PORT
+    extern int TagNet_WaitForCheckpointModel(void);
+    if (TagNet_WaitForCheckpointModel()) return 0;
+#endif
     switch (ctx->step) {
     case 0:
     case 1:
@@ -1345,7 +1356,7 @@ s32 BtlSeqStageIntro_Exit(BtlSeqWaitCtx *ctx) {
         DemoCam_Stop();
     }
 #ifdef PORT
-    {extern int TagLobby_Practice(void);if(TagLobby_Practice())return 1;}
+    {if(skipBattleIntro())return 1;}
 #endif
     ScrXfade_RequestCapture();
     ScrXfade_Start(1, 1.0f);
@@ -1572,7 +1583,9 @@ s32 BtlSeqReady_PreUpdate(BtlSeqWaitCtx *ctx) {
 s32 BtlSeqReady_Update(BtlSeqWaitCtx *ctx) {
 #ifdef PORT
     /* Practice is an ongoing room, not a newly announced competitive round. */
-    { extern int TagLobby_Practice(void); if(TagLobby_Practice())return 3; }
+    extern int TagNet_WaitForCheckpointModel(void);
+    if (TagNet_WaitForCheckpointModel()) return 2;
+    if (skipBattleIntro()) return 3;
 #endif
     switch (ctx->step) {
     case 0:
@@ -1596,7 +1609,7 @@ s32 BtlSeqReady_Update(BtlSeqWaitCtx *ctx) {
 /* State 2 exit: announcement 1. */
 s32 BtlSeqReady_Exit(BtlSeqWaitCtx *ctx) {
 #ifdef PORT
-    { extern int TagLobby_Practice(void); if(TagLobby_Practice())return 1; }
+    { if(skipBattleIntro())return 1; }
 #endif
     HudNotice_Show(1);
     return 1;

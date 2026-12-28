@@ -116,16 +116,17 @@ void ND_Inputs(unsigned frame,unsigned usedMask,unsigned actualMask,const unsign
 static void words(FILE *f,const char *name,const uint32_t *p,unsigned count) {
     unsigned i;fprintf(f,"%s",name);for(i=0;i<count;i++)fprintf(f," %08x",p[i]);fputc('\n',f);
 }
-int ND_Dump(unsigned at,uint64_t local,uint64_t remote,uint64_t build,uint64_t data,int host,int role,int peer,void (*context)(FILE *)) {
+static int dump_to(const char *output,unsigned at,uint64_t local,uint64_t remote,uint64_t build,uint64_t data,int host,int role,int peer,void (*context)(FILE *)) {
     FILE *f;unsigned t,start,end,i,p,j;char path[4096];
     const char *settings=getenv("BT3_SETTINGS"),*cut=NULL,*cursor;
     if(!ND_Enabled()||captured)return 0;
     captured=1;
-    if(settings)for(cursor=settings;*cursor;cursor++)if(*cursor=='/' || *cursor=='\\')cut=cursor;
+    if(!output && settings)for(cursor=settings;*cursor;cursor++)if(*cursor=='/' || *cursor=='\\')cut=cursor;
     if(cut && (size_t)(cut-settings+1)>sizeof(path)-sizeof("net-desync.txt")) {
         fprintf(stderr,"net diagnostic: report path is too long\n");return 0;
     }
-    if(cut)snprintf(path,sizeof(path),"%.*snet-desync.txt",(int)(cut-settings+1),settings);
+    if(output){if(strlen(output)>=sizeof(path))return 0;snprintf(path,sizeof(path),"%s",output);}
+    else if(cut)snprintf(path,sizeof(path),"%.*snet-desync.txt",(int)(cut-settings+1),settings);
     else snprintf(path,sizeof(path),"net-desync.txt");
     f=fopen(path,"w");if(!f){fprintf(stderr,"net diagnostic: could not write net-desync.txt\n");return 0;}
     fprintf(f,"net-desync-v3 build=%016llx data=%016llx round=%u host=%d role=%d peer_role=%d mismatch_frame=%u current_frame=%u branches=%u local=%016llx remote=%016llx\n",(unsigned long long)build,(unsigned long long)data,roundNumber,host,role,peer,at,lastFrame,branches,(unsigned long long)local,(unsigned long long)remote);
@@ -169,5 +170,15 @@ int ND_Dump(unsigned at,uint64_t local,uint64_t remote,uint64_t build,uint64_t d
         if(t==~0u)break;
     }
     {int failed=ferror(f);if(fclose(f))failed=1;if(failed){fprintf(stderr,"net diagnostic: report write failed\n");return 0;}}
-    fprintf(stderr,"net diagnostic: saved net-desync.txt, round %u frame %u\n",roundNumber,at);return 1;
+    if(output)fprintf(stderr,"checkpoint RNG diagnostic: saved %s, frame %u\n",output,at);
+    else fprintf(stderr,"net diagnostic: saved net-desync.txt, round %u frame %u\n",roundNumber,at);
+    return 1;
+}
+int ND_Dump(unsigned at,uint64_t local,uint64_t remote,uint64_t build,uint64_t data,int host,int role,int peer,void (*context)(FILE *)) {
+    return dump_to(NULL,at,local,remote,build,data,host,role,peer,context);
+}
+int ND_CheckpointDump(const char *path) {
+    if(!path || !*path || !haveFrame)return 0;
+    if(captured)return 1; /* A diagnostic boundary may be resimulated. */
+    return dump_to(path,lastFrame,0,0,0,0,0,0,0,NULL);
 }

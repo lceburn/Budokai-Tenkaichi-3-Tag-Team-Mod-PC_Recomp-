@@ -573,6 +573,11 @@ static struct { void *key,*data; } animationBuffers[64];
 static int animationBufferCount;
 void PortGame_ResetAnimations(void) { animationBufferCount=0; }
 int PortGame_AnimationCapacity(void) { return PortGame_IsBT4()?0x10000:0xC000; }
+void *PortGame_FindAnimationBuffer(void *original) {
+    int i;if(!PortGame_IsBT4()) return original;
+    for(i=0;i<animationBufferCount;i++) if(animationBuffers[i].key==original) return animationBuffers[i].data;
+    return NULL;
+}
 void *PortGame_AnimationBuffer(void *original) {
     int i;
     if(!PortGame_IsBT4()) return original;

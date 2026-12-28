@@ -14,8 +14,10 @@
 #include "battle/tag_session.h"
 #include "battle/tag_challenge.h"
 #include "sys/pad.h"
+extern s32 Port_CheckpointMinimalSceneEnabled(void),Port_CheckpointNaturalProducerEnabled(void);
+extern void Port_CheckpointNaturalProducerReport(u32,u32);
 extern s32 TagNet_TestCase(void);
-extern s32 TagNet_TestInputs(void);
+extern s32 TagNet_TestInputs(void),TagNet_TestCombatPads(void);
 extern void TagNet_TestCheck(s32,s32);
 extern BtlMgrChr *BtlChar_Get(s32);
 extern BtlMgrGauge *BtlMember_GetActiveGauge(BtlMgrChr *);
@@ -26,6 +28,8 @@ extern void BtlChar_Place(BtlMgrChr *,Vec4 *,Vec4 *,s32);
 extern s32 BtlStage_FindZoneNear(s32,Vec4 *);
 extern s32 TagRevive_Progress(s32),TagRevive_Helper(s32);
 static s32 tick,fused,switched,revived,complete,inputChecked,inputTicks;
+/* Battle post-update precedes the next mechanics/test observation. */
+unsigned TagOnline_CheckpointRawTick(void){return tick+1;}
 void TagOnline_TestReset(void) {tick=fused=switched=revived=complete=inputChecked=inputTicks=0;}
 void TagOnline_TestDone(void) {complete=1;}
 /* Opt-in report fixture (BT3_TAG_TEST_DIFFER): this copy alone takes a little health from one fighter. */
@@ -35,12 +39,44 @@ void TagOnline_TestDiffer(s32 actor) {
     g=BtlMember_GetActiveGauge(BtlChar_Get(actor));
     if(g->health>100)g->health-=100;
 }
+/* Opt-in numeric checkpoint component test. Scalar addresses cross the
+   game's 32-bit-pointer / host ABI boundary; native structs never do. */
+void TagOnline_CheckpointCoreProbe(void) {
+    extern s32 Port_CheckpointFighterProbe(u32,u32,u32,u32,u32,u32);
+    extern s32 Port_CheckpointAnimationProbe(u32,u32,u32,u32);
+    extern s32 Port_CheckpointPoseProbe(u32,u32,u32,u32);
+    extern s32 Port_CheckpointActionProbe(u32,u32,u32,u32,u32);
+    extern s32 Port_CheckpointFlagsProbe(u32,u32,u32,u32,u32);
+    extern s32 TagContact_CheckpointProbe(void);
+    extern s32 Port_CheckpointDiscQueueEnabled(void),TagCheckpointDiscQueue_Probe(void);
+    extern void *BtlChar_GetObj(BtlMgrChr *);
+    s32 i;
+    if(!TagTeam_Active() || !gBtlChars)return;
+    for(i=0;i<TagTeam_Count();i++) {
+        BtlMgrChr *chr=BtlChar_Get(i);s32 member=chr->curMember;
+        if(member<0 || member>=chr->memberCount || member>=BTL_CHR_MEMBER_MAX) {
+            TagNet_TestCheck(0,6600+i);continue;
+        }
+        TagNet_TestCheck(Port_CheckpointFighterProbe(i,chr->members[member].chara,
+            chr->members[member].costume,member,(u32)chr,(u32)BtlMember_GetActiveGauge(chr)),6600+i);
+        TagNet_TestCheck(Port_CheckpointAnimationProbe(i,chr->members[member].chara,
+            chr->members[member].costume,(u32)BtlChar_GetObj(chr)),6700+i);
+        TagNet_TestCheck(Port_CheckpointPoseProbe(i,chr->members[member].chara,
+            chr->members[member].costume,(u32)BtlChar_GetObj(chr)),6800+i);
+        TagNet_TestCheck(Port_CheckpointActionProbe(i,chr->members[member].chara,
+            chr->members[member].costume,member,(u32)chr),6900+i);
+        TagNet_TestCheck(Port_CheckpointFlagsProbe(i,chr->members[member].chara,
+            chr->members[member].costume,member,(u32)chr),7000+i);
+    }
+    TagNet_TestCheck(TagContact_CheckpointProbe(),7100);
+    if(Port_CheckpointDiscQueueEnabled())TagNet_TestCheck(TagCheckpointDiscQueue_Probe(),7200);
+}
 void TagOnline_TestPrepare(void) {
     s32 i;
     if(!TagNet_TestCase() || !TagTeam_Active())return;
     /* Park the CPUs only in the directed mechanics cases. Ordinary socket
        stress runs retain the actual AI for every unclaimed fighter. */
-    for(i=0;i<TagTeam_Count();i++)if(TagTeam_InputPlayer(i)<0) {
+    for(i=0;i<TagTeam_Count();i++)if(TagTeam_InputPlayer(i)<0 || (TagNet_TestCase()>=100 && TagNet_TestCase()<=103 && !TagNet_TestCombatPads())) {
         BtlMgrChr *c=BtlChar_Get(i);BtlInputChr *in=(BtlInputChr *)c;
         c->injectOn=1;in->injectButtons=0;in->injectStickX=in->injectStickY=0;
     }
@@ -69,6 +105,27 @@ void TagOnline_TestTick(void) {
             }
         }
     }
+    if(mode==103 && BtlSeq_IsFighting()){extern void TagNet_SeatAction(s32,s32,s32,s32,s32);extern s32 TagNet_RelayController(void);
+        extern s32 TagNet_DualSeat(void);
+        extern void TagNet_ThirdSeatAction(s32);
+        extern void TagNet_SecondSeatAction(s32);
+        s32 controlled=TagTeam_ControlActor(TagNet_RelayController());
+        if(TagNet_DualSeat()){
+            s32 other=TagTeam_ControlActor(3);
+            if(other>=0 && other<TagTeam_Count())TagNet_SecondSeatAction(BtlChar_Get(other)->action);
+            if(TagTeam_Count()>=5){
+                other=TagTeam_ControlActor(4);
+                if(other>=0 && other<TagTeam_Count())TagNet_ThirdSeatAction(BtlChar_Get(other)->action);
+            }
+        }
+        if(controlled>=0 && controlled<TagTeam_Count()){
+            BtlMgrChr *c=BtlChar_Get(controlled);
+            s32 m=c->curMember;
+            TagNet_SeatAction(c->action,BtlChar_Get(0)->action,
+                m>=0 && m<c->memberCount && m<BTL_CHR_MEMBER_MAX?c->members[m].chara:-1,
+                (s32)(((BtlMovePose *)&c->pose)->pos.x*100),
+                (s32)(((BtlMovePose *)&c->pose)->pos.z*100));
+        }}
     if(!mode || !BtlSeq_IsFighting() || complete)return;
     if(mode==13) {
         /* Exercise the normal room's gauntlet with the same directed rush
@@ -80,6 +137,37 @@ void TagOnline_TestTick(void) {
         return;
     }
     tick++;a=BtlChar_Get(0);b=BtlChar_Get(2);
+    if(mode>=100 && mode<=103) {
+        extern s32 TagCheckpointDiscFlight_Fixture(void);
+        extern s32 TagCheckpointDiscFrame_Tick(u32);
+        extern s32 TagCheckpointDiscGroup_Tick(u32);
+        extern s32 TagCheckpointDiscBuild_Tick(u32);
+        if(mode==103 && tick==1 && Port_CheckpointNaturalProducerEnabled()) {
+            unsigned different=0;
+            for(i=0;i<TagTeam_Count();i++) {
+                BtlMgrChr *c=BtlChar_Get(i);BtlMovePose *pose=(BtlMovePose *)&c->pose;
+                if(pose->pos.x!=100+(i%5)*45 || pose->pos.y!=0 || pose->pos.z!=((i&1)?250:-250))different++;
+            }
+            Port_CheckpointNaturalProducerReport(TagTeam_Count(),different);
+        }
+        if(tick==1 && !Port_CheckpointMinimalSceneEnabled() && !(mode==103 && Port_CheckpointNaturalProducerEnabled()))for(i=0;i<TagTeam_Count();i++) {
+            BtlMgrChr *c=BtlChar_Get(i);Vec4 p={100+(i%5)*45,0,(i&1)?250:-250,1},r={0,0,0,0};
+            BtlChar_Place(c,&p,&r,BtlStage_FindZoneNear(-1,&p));
+            BtlAct_ClearQueue(c);BtlAct_Request(c,0xB);
+        }
+        if(mode==100 && tick==30)TagNet_TestCheck(TagCheckpointDiscFlight_Fixture(),7300);
+        if(mode==101){s32 result=TagCheckpointDiscFrame_Tick(tick);if(result>=0)TagNet_TestCheck(result,7310);}
+        if(mode==102){s32 result=TagCheckpointDiscGroup_Tick(tick);if(result>=0)TagNet_TestCheck(result,7320);}
+        if(mode==103){extern s32 Port_CheckpointHistoryTick(u32),Port_CheckpointHistoryFrames(void);extern s32 Port_CheckpointContinuationEnd(void);s32 at=Port_CheckpointHistoryTick(tick);if(at){s32 result=TagCheckpointDiscBuild_Tick(at);if(result>=0)TagNet_TestCheck(result,7330);}if(at==(Port_CheckpointContinuationEnd()>120?Port_CheckpointContinuationEnd()+30:150)){TagNet_TestCheck(1,7301);complete=1;}return;}
+        if(tick==(mode==100?60:150)){TagNet_TestCheck(1,7301);complete=1;}
+        return;
+    }
+    if(mode==99) {
+        extern s32 TagCheckpointDiscQueue_Fixture(void);
+        if(tick==30)TagNet_TestCheck(TagCheckpointDiscQueue_Fixture(),7290);
+        if(tick==60){TagNet_TestCheck(1,7291);complete=1;}
+        return;
+    }
     if(mode==14 || mode==15) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,mode==14?29:30);return;}
     if(mode==16) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,31);return;}
     if(mode==17) {extern void TagCombat_TestTick(s32,s32);TagCombat_TestTick(tick,32);return;}

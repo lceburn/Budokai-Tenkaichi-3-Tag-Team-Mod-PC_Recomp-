@@ -146,3 +146,25 @@ void TagCpu_Update(void) {
         d->ready=1;d->evaluate=tick+15;d->reconsider=tick+120+(jitter()&127);
     }
 }
+
+#ifdef PORT
+#include "../../port/include/tag_checkpoint_control.h"
+extern s32 Port_CheckpointControlMode(void),Port_CheckpointUndoRemember(u32,u32);
+/* Phases: capture=0, validate/register=1, apply=2. No policy updates or jitter
+   calls occur here. All local registrations precede the first live write. */
+int TagCpu_CheckpointControl(TcControl *s,s32 phase){
+ s32 i,j,n=TagTeam_Count();if(!Port_CheckpointControlMode() || !s || n<1 || n>15 || s->count!=(u32)n)return 0;
+ if(phase==0){
+  s->cpuTick=tick;s->cpuRandom=randomState;
+  for(i=0;i<n;i++){s->decision[i][0]=decisions[i].ready;s->decision[i][1]=decisions[i].changed;s->decision[i][2]=decisions[i].evaluate;s->decision[i][3]=decisions[i].reconsider;s->decision[i][4]=decisions[i].previous;
+   for(j=0;j<n;j++){s->threat[i][j][0]=threats[i][j].tick;s->threat[i][j][1]=threats[i][j].damage;}}
+  return 1;
+ }
+ if(!TcControl_Valid(s))return 0;
+ if(phase==1)return Port_CheckpointUndoRemember((u32)&tick,sizeof(tick)) && Port_CheckpointUndoRemember((u32)&randomState,sizeof(randomState)) && Port_CheckpointUndoRemember((u32)decisions,sizeof(decisions)) && Port_CheckpointUndoRemember((u32)threats,sizeof(threats));
+ if(phase!=2)return 0;tick=s->cpuTick;randomState=s->cpuRandom;
+ for(i=0;i<n;i++){decisions[i].ready=s->decision[i][0];decisions[i].changed=s->decision[i][1];decisions[i].evaluate=s->decision[i][2];decisions[i].reconsider=s->decision[i][3];decisions[i].previous=s->decision[i][4];
+  for(j=0;j<n;j++){threats[i][j].tick=s->threat[i][j][0];threats[i][j].damage=s->threat[i][j][1];}}
+ return 1;
+}
+#endif
