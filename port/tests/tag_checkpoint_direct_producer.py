@@ -260,6 +260,7 @@ def run(a):
   assert a.manual_seat and not a.preview_server and sys.platform=='win32'
   import msvcrt
   cmd+=['--preview-role',a.preview_role]
+  cmd[cmd.index('--timeout')+1]='780'
   print('Starting '+a.preview_role+' on this PC. Press Q in this console to stop.',flush=True)
  if a.preview_server:
   assert a.manual_seat and sys.platform=='win32'
@@ -529,7 +530,7 @@ def run(a):
  with logpath.open('w') as log:
   proc=subprocess.Popen(cmd,cwd=root,stdout=log,stderr=subprocess.STDOUT)
   try:
-   startup_deadline=time.monotonic()+60
+   startup_deadline=time.monotonic()+(650 if a.preview_role else 60)
    deadline=time.monotonic()+700;last=None;report=None;compared=False;announced=False
    while time.monotonic()<deadline:
     if a.preview_role:

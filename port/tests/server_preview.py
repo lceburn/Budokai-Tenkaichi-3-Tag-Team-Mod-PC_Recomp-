@@ -25,6 +25,7 @@ def main():
     data=root/'gamedata'
     if not (data/'native-roster.tsv').is_file():
         raise ValueError('Finish normal game setup first.')
+    print('First startup can take several minutes. Use the normal Online Lobby first on each PC to prepare game data.')
     print('Host address',ip,' TCP 19358')
     args=['--data',str(data),'--independent','--manual-seat','--end','2400',
           '--port','19358','--preview-address',str(ip),'--preview-role',role,
