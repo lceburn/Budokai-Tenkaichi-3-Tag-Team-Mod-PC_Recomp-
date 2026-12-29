@@ -18,10 +18,10 @@ typedef struct {
  LjSeats seats;
  LjPeer player;
  Peer *owner;
- unsigned start,ticket,leave,stamp[128],nextChange,lastSample;
+ unsigned start,ticket,leave,stamp[128],nextChange,lastSample,groupUntil;
  unsigned char pad[128][6];
 } RelayStream;
-enum { RELAY_CAP=3 };
+enum { RELAY_CAP=8, FFA_LANE_SHIFT=29, FFA_BACKFILL=2400 };
 static RelayStream streams[RELAY_CAP];
 static int relay_owner(Peer *p){
  if(p)for(unsigned i=0;i<relay_count();i++)if(streams[i].owner==p)return (int)i;
@@ -32,11 +32,69 @@ static unsigned free_relay(void){
  return i;
 }
 static unsigned relayStart,relayNext,relayTicket,relaySlot;
+static int relayWaiting;
+#define TN_GROUP_WAIT 0x80000000u
+/* Only the initial group can wait. Once input starts, no later join
+   can pause it. On ten-fighter servers, keep a verified post-load starting point. */
+static unsigned pending_starters(Peer *except){
+ unsigned count=0;
+ for(int i=0;i<PEERS;i++){
+  Peer *q=&peers[i];
+  if(q!=except && q->bootstrap && !q->gone && q->fd!=TN_BAD &&
+     !q->watchOnly && relay_owner(q)<0 &&
+     (preview_ten()?q->checkpointDone>=0:(!q->checkpointTxBound && !q->checkpointDone)))count++;
+ }
+ return count;
+}
 static int seat_test(void){
  return getenv("BT3_CHECKPOINT_SEAT_TEST") && getenv("BT3_CHECKPOINT_DIRECT_PRODUCER_TEST") &&
         getenv("BT3_CHECKPOINT_AUTO_VERIFY") && TagNet_TestCase()==103 && !config.party;
 }
 int TagNet_RelayController(void){return independent_seat()?2:0;}
+static void ffa_send_score(Peer *p,unsigned killer,unsigned victim){
+ unsigned char msg[20+TN_PLAYERS*8];
+ unsigned count=config.size[0]+config.size[1];
+ if(!host || !TagNet_PersistentFfa() || count>TN_PLAYERS)return;
+ put32(msg,roundId);put32(msg+4,ffaSequence);put32(msg+8,count);
+ put32(msg+12,killer);put32(msg+16,victim);
+ for(unsigned i=0;i<count;i++){
+  put32(msg+20+i*8,ffaKills[i]);put32(msg+24+i*8,ffaDeaths[i]);
+ }
+ send_packet(p,TN_FFA_BOARD,msg,20+8*count);
+}
+static void ffa_broadcast_score(int k,int v){
+ ++ffaSequence;
+ Peer *viewer=preview_viewer(2);
+ if(viewer)ffa_send_score(viewer,k+1,v+1);
+ for(unsigned i=0;i<relay_count();i++){
+  Peer *p=streams[i].owner;
+  if(p && !p->gone && p->fd!=TN_BAD)ffa_send_score(p,k+1,v+1);
+ }
+}
+static void ffa_receive_score(Peer *p,const unsigned char *msg,unsigned n){
+ if(host || p!=peers || !TagNet_PersistentFfa() || phase!=4 || (!relayStart && !viewing_ffa()) ||
+    !checkpointObserver || checkpointProofStatus!=1 || n<20 || get32(msg)!=roundId)return;
+ unsigned seq=get32(msg+4),count=get32(msg+8),killer=get32(msg+12),victim=get32(msg+16);
+ if(!count || count>TN_PLAYERS || count!=(unsigned)(config.size[0]+config.size[1]) ||
+    n!=20+8*count || killer>count || victim>count || (!victim && killer))return;
+ TagFfaBoard b={0};
+ b.count=count;b.mine=viewing_ffa()?TN_PLAYERS:relaySlot;b.sequence=seq;
+ unsigned deaths=0;
+ for(unsigned i=0;i<count;i++){
+  b.kills[i]=get32(msg+20+i*8);b.deaths[i]=get32(msg+24+i*8);
+  deaths+=b.deaths[i];
+ }
+ if(deaths!=seq)return;
+ SDL_LockSpinlock(&uiLock);
+ if(ffaBoard.count && seq<=ffaBoard.sequence){SDL_UnlockSpinlock(&uiLock);return;}
+ if(victim){
+  b.killer=killer;b.victim=victim;b.when=SDL_GetTicks();
+ }
+ ffaBoard=b;
+ SDL_UnlockSpinlock(&uiLock);
+ fprintf(stderr,"FFA board seq=%u killer=%u victim=%u seat=%u kills=%u deaths=%u\n",
+         seq,killer,victim,relaySlot,killer?b.kills[killer-1]:0,victim?b.deaths[victim-1]:0);
+}
 static void seat_offer(Peer *p,uint64_t verified,unsigned swapAt){
  unsigned char offer[16];
  int dual=TagNet_DualSeat(),slot=TagNet_RelayController();
@@ -63,8 +121,28 @@ static void seat_offer(Peer *p,uint64_t verified,unsigned swapAt){
  lane->nextChange=lane->start;lane->lastSample=0;
  memset(lane->stamp,0,sizeof(lane->stamp));
  put32(offer,roundId);put32(offer+4,relayTicket);put32(offer+8,lane->start);
- if(dual)put32(offer+12,slot);
+ lane->groupUntil=0;
+ unsigned pending=pending_starters(p);
+ int grouping=pending!=0;
+ if(preview_ten())for(unsigned j=0;j<relay_count();j++)
+  if(streams[j].owner && streams[j].groupUntil>frame)grouping=1;
+ if(dual && TagNet_PersistentFfa() && relay_count()>=3 && grouping){
+  /* Give initial groups time for serial model loads. All members
+     inherit the first deadline. No extensions once play starts. */
+  /* Seven or eight simultaneous starters can still have two model
+     swaps pending at the one-minute mark. Count only the opening cohort.
+     Release immediately once the queue and post-swap capture are ready. */
+  unsigned budget=preview_ten()?(pending>=6?7200u:3600u):900u;
+  unsigned until=frame>UINT32_MAX-budget?UINT32_MAX:frame+budget;
+  for(unsigned j=0;j<relay_count();j++)if(streams[j].owner && &streams[j]!=lane){
+   if(!streams[j].groupUntil){until=0;break;}
+   until=streams[j].groupUntil;
+  }
+  if(until>frame)lane->groupUntil=until;
+ }
+ if(dual)put32(offer+12,slot|(lane->groupUntil?TN_GROUP_WAIT:0));
  send_packet(p,TN_SEAT_OFFER,offer,dual?16:12);
+ ffa_send_score(p,0,0);
  if(dual)fprintf(stderr,"dual offer seat=%d start=%u ticket=%u\n",slot,lane->start,lane->ticket);
  fprintf(stderr,"seat relay: OFFER start=%u ticket=%u\n",lane->start,relayTicket);
 }
@@ -143,7 +221,8 @@ static void ffa_finish_confirmation(void){
      ffaSwapFrame+=wait;
     }
     put32(swap,roundId);put32(swap+4,ffaSerial);put32(swap+8,ffaReplacement);ffaLane=free_relay();
-    put32(swap+12,ffaSwapFrame|(ffaLane<<30));
+    if(ffaLane>=relay_count() || ffa_when(ffaSwapFrame)!=ffaSwapFrame){ffaX.state=FX_FAILED;return;}
+    put32(swap+12,ffaSwapFrame|(ffaLane<<FFA_LANE_SHIFT));
     for(unsigned k=0;k<ffaX.members;k++)send_packet(ffaX.member[k],TN_FFA_SWAP,swap,sizeof(swap));
     send_packet(guest,TN_FFA_SWAP,swap,sizeof(swap));send_packet(watch,TN_FFA_SWAP,swap,sizeof(swap));
     fprintf(stderr,"FFA scheduled replacement frame=%u\n",ffaSwapFrame);
@@ -158,7 +237,7 @@ static void ffa_confirm(Peer *p,int type,const unsigned char *msg,unsigned n){
     !get32(msg+4) || get32(msg+8) || get32(msg+12) || ffaLocal.package.state!=WNT_VERIFIED)return;
  if(!host && p==peers && type==TN_FFA_CHECK){
   if(ffaCold && checkpointObserver && !ffaRosterSeen)return;
-  if(ffaCold && TagNet_DualSeat() && (!checkpointObserver || relayStart)){
+  if(ffaCold && TagNet_DualSeat() && (!checkpointObserver || relayStart || viewing_ffa())){
    if(get32(msg+4)<=ffaSerial || memcmp(msg+16,ffaLocal.package.hash,32) ||
       !ffa_stage_replacement(&ffaLocal.package))return;
   }
@@ -182,15 +261,24 @@ static void seat_packet(Peer *p,int type,const unsigned char *data,unsigned n){
  if(!seat_test() || phase!=4 || n!=(type==TN_SEAT_PAD?18:dual?16:12) || get32(data)!=roundId ||
     !get32(data+4) || p->checkpointEpoch!=roundId || p->checkpointDone!=1)return;
  at=get32(data+8);
+ if(!host && dual && type==TN_SEAT_OFFER && p==peers && relayWaiting &&
+    checkpoint_observer_apply() && checkpointProofStatus==1 && relayTicket==get32(data+4) &&
+    get32(data+12)==relaySlot && at>=relayStart && at<UINT32_MAX-1024){
+  relayStart=relayNext=at;relayWaiting=0;
+  fprintf(stderr,"FFA group ready seat=%u start=%u\n",relaySlot,at);
+  return;
+ }
  if(!host && type==TN_SEAT_OFFER && p==peers && checkpoint_observer_apply() &&
     checkpointProofStatus==1 && !relayStart && at && at<UINT32_MAX-1024){
-  relaySlot=dual?get32(data+12):TagNet_RelayController();
+  relayWaiting=dual && TagNet_PersistentFfa() && (get32(data+12)&TN_GROUP_WAIT);
+  relaySlot=dual?(get32(data+12)&~TN_GROUP_WAIT):TagNet_RelayController();
+  if(relayWaiting)fprintf(stderr,"FFA group waiting for other players\n");
   if(dual && (relaySlot<2 || relaySlot>=2+relay_count()))return;
   if(dual)fprintf(stderr,"dual control seat=%u start=%u\n",relaySlot,at);
   relayStart=relayNext=at;relayTicket=get32(data+4);
  }else if(host && type==TN_SEAT_PAD && p==lane->owner && p->bootstrap && get32(data+4)==lane->ticket &&
           at>=lane->start && at>=have[slot] && at>=frame && at-frame<128 && lane->stamp[at%128]!=at){
-  if(lane->leave)return;
+  if(lane->leave || lane->groupUntil)return;
   /* Preserve already queued controls until the first absent frame. */
   if(independent_seat() && (data[12]&1)==0){lane->leave=at;return;}
   if(getenv("BT3_CHECKPOINT_PAD_AUDIT"))
@@ -223,7 +311,7 @@ static void seat_send(void){
  unsigned char msg[18],pad[PAD];unsigned offset,lead=24;
  const char *requested;
  int scripted;
- if(!seat_test() || !relayStart || checkpointProofStatus!=1 || replayError || peers[0].feedDone<0)return;
+ if(relayWaiting || !seat_test() || !relayStart || checkpointProofStatus!=1 || replayError || peers[0].feedDone<0)return;
  /* Keep the original horizon unless explicitly tuning the private relay.
     Sample a real controller only once per outgoing batch. */
  requested=getenv("BT3_CHECKPOINT_PAD_LEAD");
@@ -291,6 +379,22 @@ static void seat_apply(int slot,unsigned at,unsigned char *pad){
  }
  if(at==lane->start && Lj_Activate(&lane->seats,&lane->player,slot,at))
   fprintf(stderr,"seat relay: ACTIVE at=%u\n",at);
+ if(lane->groupUntil){
+  /* A pinned transfer predates the last fighter swap. Starting fire
+     then can starve the next connection of any valid roster snapshot.
+     Allow at most eight extra seconds after the final scheduled swap,
+     always within the original group deadline. */
+  int needRoster=preview_ten() && ffaSwapFrame && at<ffaSwapFrame+480u &&
+    (ffaLastHostBind<ffaSwapFrame || !checkpointLatest ||
+     checkpointLatest->info.boundary<=ffaLastHostBind);
+  if(at<lane->groupUntil && (pending_starters(NULL) || needRoster))return;
+  unsigned char ready[16];
+  lane->groupUntil=0;lane->nextChange=at+16;
+  put32(ready,roundId);put32(ready+4,lane->ticket);put32(ready+8,lane->nextChange);put32(ready+12,slot);
+  send_packet(lane->owner,TN_SEAT_OFFER,ready,sizeof(ready));
+  fprintf(stderr,"FFA group released seat=%d start=%u\n",slot,lane->nextChange);
+  return;
+ }
  if(lane->stamp[at%128]!=at && getenv("BT3_CHECKPOINT_PAD_AUDIT"))
   fprintf(stderr,"relay gap seat=%d ticket=%u at=%u\n",slot,lane->ticket,at);
  if(lane->stamp[at%128]!=at || !Lj_OwnsFrame(&lane->seats,slot,roundId,lane->ticket,at))return;
@@ -320,7 +424,7 @@ static void checkpoint_wire_drop(Peer *p){
   if(TagNet_DualSeat())fprintf(stderr,"dual drop seat=%d frame=%u\n",i+2,frame);
   Lj_Cancel(&streams[i].player);memset(&streams[i],0,sizeof(streams[i]));
  }
- if(!host && p==peers)relayStart=relayNext=relaySlot=0;
+ if(!host && p==peers){relayStart=relayNext=relaySlot=0;relayWaiting=0;}
 checkpoint_generation_release(&p->checkpointTx);memset(&p->checkpointTxInfo,0,sizeof(p->checkpointTxInfo));p->checkpointTxBound=p->checkpointPinChecked=0;free(p->checkpointSnapshot);free(p->checkpointInputs);p->checkpointSnapshot=p->checkpointInputs=NULL;memset(&p->checkpointRx,0,sizeof(p->checkpointRx));p->checkpointRequest=p->checkpointDone=0;p->checkpointStep=p->checkpointOffset=p->checkpointKind=p->checkpointEpoch=0;p->checkpointClock=p->checkpointStarted=0;p->feedNext=p->feedStart=p->feedHead=p->feedOldest=p->feedFirstHead=p->feedCatchLast=0;p->feedRequested=p->feedSeen=p->feedTarget=p->feedCaught=p->feedWaits=p->feedDelayFrame=0;p->feedStarted=p->feedPending=p->feedDone=0;p->feedClock=p->feedDeadline=0;}
 static void checkpoint_wire_epoch(Peer *p){if(p->checkpointEpoch!=roundId){checkpoint_wire_drop(p);p->checkpointEpoch=roundId;}}
 static void checkpoint_wire_reset(void){int i;for(i=0;i<PEERS;i++)checkpoint_wire_drop(&peers[i]);checkpoint_generation_release(&checkpointLatest);checkpointWireSnapshot=checkpointWireInputs=NULL;memset(&checkpointWireInfo,0,sizeof(checkpointWireInfo));checkpointWireAttempt=checkpointRotationTest=checkpointFreshWireAttempt=0;memset(&checkpointDirectContext,0,sizeof(checkpointDirectContext));checkpointDirectTick=checkpointDirectAttempt=0;memset(&checkpointLiveInfo,0,sizeof(checkpointLiveInfo));}
@@ -330,7 +434,24 @@ static int checkpoint_wire_schemas(const TcTransferInfo *info,const unsigned cha
  if(!memcmp(snapshot,"TCBP0001",8)){
   TcBattleStamp expected={{info->build,config.stage,config.size[0]+config.size[1],(uint32_t)info->boundary},TC_BP_POST_UPDATE};TcBattlePlan plan;
   t=(TcTailContext){info->build,info->data,info->epoch,info->boundary,info->snapshotHash,info->mask};
-  return (!getenv("BT3_CHECKPOINT_WIRE_CLOCK_TEST") || info->sourceTick>=31) && getenv("BT3_CHECKPOINT_WHOLE_LIVE_TEST") && info->boundary<=UINT32_MAX-4096 && TcBattlePacket_Inspect(snapshot,info->snapshotBytes,&expected,&plan) && TcTail_Inspect(tail,info->tailBytes,&t,&count);
+  int valid=(!getenv("BT3_CHECKPOINT_WIRE_CLOCK_TEST") || info->sourceTick>=31) && getenv("BT3_CHECKPOINT_WHOLE_LIVE_TEST") && info->boundary<=UINT32_MAX-4096 && TcBattlePacket_Inspect(snapshot,info->snapshotBytes,&expected,&plan) && TcTail_Inspect(tail,info->tailBytes,&t,&count);
+  if(valid && checkpointObserver && TagNet_PersistentFfa()){
+   /* Inspect only validated TCROST08 records. TCFC0003 places the native
+      gauge after 140 actor words. Only use its damage bit, never remote IDs. */
+   const unsigned char *r=plan.part[TC_BP_ROSTER].data;
+   unsigned pending=0;
+   size_t offset=32;
+   for(unsigned i=0;i<cw32(r+12);i++){
+    const unsigned char *actor=r+offset;
+    if(memcmp(actor+32,"TCFC0003",8))return 0;
+    unsigned variant=cw32(actor+32+32+140*4+0x20);
+    if(variant>1)return 0;
+    pending|=variant<<i;
+    offset+=cw32(actor+24);
+   }
+   ffaDamagePending=pending;
+  }
+  return valid;
  }
  c=(TcCombinedContext){info->build,cw32(snapshot+24),cw32(snapshot+28),cw32(snapshot+32)};
  t=(TcTailContext){info->build,info->data,info->epoch,info->boundary,info->snapshotHash,info->mask};
@@ -437,7 +558,12 @@ static int checkpoint_verify_packet(Peer *p,int type,const unsigned char *data,u
    else if(at<=UINT32_MAX && checkpointProof[at%RING].epoch==roundId && checkpointProof[at%RING].frame==at && checkpointProof[at%RING].hash==hash)result=TC_VERIFY_ACCEPT;
   }
   if(TcVerify_Encode(&c,at,hash,result,reply,sizeof(reply)))send_packet(p,TN_CHECKPOINT_VERIFY,reply,sizeof(reply));
-  if(result==TC_VERIFY_ACCEPT)ffa_offer(p,at);
+  if(result==TC_VERIFY_ACCEPT && p->watchOnly){
+   if(p->watchOnly==1 && p==ffaX.from && !ffaX.historySending){
+    p->watchOnly=2;ffa_discard();ffa_send_score(p,0,0);
+    fprintf(stderr,"FFA spectator active frame=%u\n",frame);
+   }
+  }else if(result==TC_VERIFY_ACCEPT)ffa_offer(p,at);
   if(result!=TC_VERIFY_WAIT)fprintf(stderr,"checkpoint verify: %s peer=%d source_frame=%llu serial=%llu; confirmed state comparison, spectator only\n",result==TC_VERIFY_ACCEPT?"ACCEPT":"REJECT",p->role,(unsigned long long)at,(unsigned long long)c.serial);
  }else if(checkpoint_observer_apply() && !memcmp(data,checkpointProofRequest,56) && status!=TC_VERIFY_REQUEST){
   if(status==TC_VERIFY_ACCEPT)checkpointProofStatus=1;
@@ -485,16 +611,25 @@ static void checkpoint_wire_tick(Peer *p){unsigned char b[TC_WIRE_PACKET];size_t
  checkpoint_wire_epoch(p);checkpoint_wire_fresh_prepare();if(checkpointWarmDelay!=1)checkpoint_feed_tick(p);if(p->checkpointDone)return;now=SDL_GetTicks();
  if(!host){
   if(!getenv("BT3_CHECKPOINT_WIRE_RECEIVE"))return;
-  if(p->checkpointRequest && now-p->checkpointStarted>(p->checkpointRx.state?15000:90000)){p->checkpointDone=-1;TcTransfer_Abort(&p->checkpointRx);fprintf(stderr,"checkpoint wire: TIMEOUT receiver; battle unchanged\n");return;}
+  if(p->checkpointRequest && now-p->checkpointStarted>(p->checkpointRx.state?15000:checkpoint_queue_ms())){p->checkpointDone=-1;TcTransfer_Abort(&p->checkpointRx);fprintf(stderr,"checkpoint wire: TIMEOUT receiver; battle unchanged\n");return;}
   if(!p->checkpointRequest || (!p->checkpointRx.state && now-p->checkpointClock>=1000)){put32(b,roundId);send_packet(p,TN_CHECKPOINT_REQUEST,b,4);if(!p->checkpointRequest)p->checkpointStarted=now;p->checkpointRequest=1;p->checkpointClock=now;}return;
  }
- if(ffaX.enabled && (ffaX.state!=FX_DONE || ffaX.from!=p))return;
+ if(ffaX.enabled && (ffaX.state!=FX_DONE || ffaX.from!=p || (p->watchOnly && ffaX.historySending)))return;
  if(!getenv("BT3_CHECKPOINT_WIRE_SEND") || !p->checkpointRequest)return;
  if(now-p->checkpointStarted>(p->checkpointStep?15000:90000)){p->checkpointDone=-1;fprintf(stderr,"checkpoint wire: TIMEOUT; battle unchanged\n");return;}
  checkpoint_wire_prepare();if(!checkpointWireSnapshot || checkpointWireInfo.epoch!=roundId || now-p->checkpointClock<16 || p->tn-p->off>32768)return;
  p->checkpointClock=now;
- /* After a full resend on rejoin, start with a capture taken after
-    distribution. Recipe-only joins and pinned transfers stay unchanged. */
+ /* New files are not mounted until after the newcomer verifies the
+    previous roster. A post-bind snapshot can therefore span file
+    distribution if it has a generous confirmed input history margin.
+    Never cross a previous model change or switch a pinned transfer. */
+ int recent=preview_ten() && ffaCold &&
+            checkpointLatest && checkpointHistory.epoch==roundId && !checkpointTailError &&
+            checkpointLatest->info.epoch==roundId &&
+            checkpointLatest->info.boundary>ffaLastHostBind &&
+            checkpointHistory.next>=checkpointLatest->info.boundary &&
+            checkpointLatest->info.boundary<=frame &&
+            frame-checkpointLatest->info.boundary<=FFA_BACKFILL-LH_CAPACITY;
  /* A recent replacement must not replay an earlier model load, which
     consumes client-local cosmetic RNG. Wait for the completed bind. */
  unsigned prior=ffaCold && TagNet_DualSeat()?ffaSwapFrame:ffaPriorAt;
@@ -502,16 +637,18 @@ static void checkpoint_wire_tick(Peer *p){unsigned char b[TC_WIRE_PACKET];size_t
     (ffaLastHostBind<prior || !checkpointLatest || checkpointLatest->info.boundary<=ffaLastHostBind))return;
  if(!p->checkpointTxBound && ffaCold && ffaCount==2 && getenv("BT3_CHECKPOINT_POST_SWAP_TEST") &&
     checkpointLatest && checkpointLatest->info.boundary<ffaPriorAt)return;
- if(!p->checkpointTxBound && ffaCold && prior && !ffaX.prepareFrame && (ffaX.receivedFull || ffaX.tx==2 || ffaX.sentHistoryFile) &&
+ if(!p->checkpointTxBound && !recent && ffaCold && prior && !ffaX.prepareFrame && (ffaX.receivedFull || ffaX.tx==2 || ffaX.sentHistoryFile) &&
     checkpointLatest && checkpointLatest->info.boundary<ffaX.distributionFrame)return;
- /* Before staging, require a confirmed generation from this transfer
-    newer than the previous model bind. */
+ /* An overlapping capture must also follow the last model bind. */
  if(!p->checkpointTxBound && ffaX.prepareFrame){
-  if(!checkpointLatest || checkpointLatest->info.boundary<ffaX.prepareFrame ||
+  if(!checkpointLatest || (!recent && checkpointLatest->info.boundary<ffaX.prepareFrame) ||
      checkpointLatest->info.boundary<=ffaLastHostBind)return;
   fprintf(stderr,"FFA capture selected boundary=%llu complete=%u frame=%u\n",
           (unsigned long long)checkpointLatest->info.boundary,ffaX.distributionFrame,frame);
  }
+ if(!p->checkpointTxBound && recent && ffaX.distributionFrame>checkpointLatest->info.boundary)
+  fprintf(stderr,"FFA pre-distribution capture reused boundary=%llu bind=%u frame=%u\n",
+    (unsigned long long)checkpointLatest->info.boundary,ffaLastHostBind,frame);
  if(!p->checkpointTxBound){if(!checkpointLatest || checkpointLatest->refs==UINT32_MAX)return;p->checkpointTx=checkpointLatest;p->checkpointTx->refs++;p->checkpointTxInfo=p->checkpointTx->info;p->checkpointTxBound=1;}
  if(!p->checkpointTx)return;
  if(!p->checkpointStep){p->checkpointStarted=now;if(!TcTransfer_Begin(&p->checkpointTxInfo,b,sizeof(b)))return;send_packet(p,TN_CHECKPOINT_BEGIN,b,96);p->checkpointStep=1;}

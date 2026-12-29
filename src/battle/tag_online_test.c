@@ -110,6 +110,20 @@ void TagOnline_TestTick(void) {
         extern void TagNet_ThirdSeatAction(s32);
         extern void TagNet_SecondSeatAction(s32);
         s32 controlled=TagTeam_ControlActor(TagNet_RelayController());
+        extern int TagNet_PersistentFfa(void);
+        extern void TagNet_FfaClose(int,int);
+        if(TagNet_PersistentFfa()){
+            for(i=0;i<TagTeam_Count();i++){
+                s32 target=TagTeam_Target(i),nearTarget=0;
+                if((u32)target<(u32)TagTeam_Count() && target!=i){
+                    Vec4 p=((BtlMovePose *)&BtlChar_Get(i)->pose)->pos;
+                    Vec4 q=((BtlMovePose *)&BtlChar_Get(target)->pose)->pos;
+                    f32 x=p.x-q.x,y=p.y-q.y,z=p.z-q.z;
+                    nearTarget=x*x+y*y+z*z<25.0f*25.0f;
+                }
+                TagNet_FfaClose(TagTeam_InputPlayer(i),nearTarget);
+            }
+        }
         if(TagNet_DualSeat()){
             s32 other=TagTeam_ControlActor(3);
             if(other>=0 && other<TagTeam_Count())TagNet_SecondSeatAction(BtlChar_Get(other)->action);
@@ -158,7 +172,7 @@ void TagOnline_TestTick(void) {
         if(mode==100 && tick==30)TagNet_TestCheck(TagCheckpointDiscFlight_Fixture(),7300);
         if(mode==101){s32 result=TagCheckpointDiscFrame_Tick(tick);if(result>=0)TagNet_TestCheck(result,7310);}
         if(mode==102){s32 result=TagCheckpointDiscGroup_Tick(tick);if(result>=0)TagNet_TestCheck(result,7320);}
-        if(mode==103){extern s32 Port_CheckpointHistoryTick(u32),Port_CheckpointHistoryFrames(void);extern s32 Port_CheckpointContinuationEnd(void);s32 at=Port_CheckpointHistoryTick(tick);if(at){s32 result=TagCheckpointDiscBuild_Tick(at);if(result>=0)TagNet_TestCheck(result,7330);}if(at==(Port_CheckpointContinuationEnd()>120?Port_CheckpointContinuationEnd()+30:150)){TagNet_TestCheck(1,7301);complete=1;}return;}
+        if(mode==103){extern s32 Port_CheckpointHistoryTick(u32),Port_CheckpointHistoryFrames(void);extern s32 Port_CheckpointContinuationEnd(void);s32 at=Port_CheckpointHistoryTick(tick);if(at){s32 result=TagCheckpointDiscBuild_Tick(at);if(result>=0)TagNet_TestCheck(result,7330);}if(at==(Port_CheckpointContinuationEnd()>120?Port_CheckpointContinuationEnd()+30:150)){extern int TagNet_PersistentFfa(void);TagNet_TestCheck(1,7301);if(!TagNet_PersistentFfa())complete=1;}return;}
         if(tick==(mode==100?60:150)){TagNet_TestCheck(1,7301);complete=1;}
         return;
     }

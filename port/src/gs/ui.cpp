@@ -1195,7 +1195,16 @@ static int chat_event(const SDL_Event *ev) {
            ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN || ev->type == SDL_EVENT_MOUSE_BUTTON_UP || ev->type == SDL_EVENT_MOUSE_WHEEL;
 }
 
+static bool ffaExpanded;
 int Ui_Event(const SDL_Event *ev) {
+    if (sReady && !sOpen && !sQuit && !sChat && ev->type == SDL_EVENT_KEY_DOWN &&
+        ev->key.scancode == SDL_SCANCODE_F6 && !ev->key.repeat) {
+        TagFfaBoard board;
+        if (TagNet_FfaBoard(&board)) {
+            ffaExpanded = !ffaExpanded;
+            return 1;
+        }
+    }
     if (!sReady) {
         return 0;
     }
@@ -2684,6 +2693,32 @@ static void meter_count(void) { // once per frame shown
     }
 }
 
+static void ffa_board_draw() {
+    TagFfaBoard b;
+    if (!TagNet_FfaBoard(&b)) return;
+
+    ImVec2 size = ImGui::GetIO().DisplaySize;
+    const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
+        ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
+    ImGui::SetNextWindowPos(ImVec2(size.x - U(16), size.y * 0.30f), ImGuiCond_Always, ImVec2(1,0));
+    ImGui::SetNextWindowBgAlpha(0.76f);
+    if (ImGui::Begin("##ffa_scores", nullptr, flags)) {
+        ImGui::TextColored(ImVec4(1,.83f,.38f,1), "FFA   K / D    F6");
+        for (unsigned i=0;i<b.count;i++) {
+            if (!ffaExpanded && i!=b.mine) continue;
+            ImGui::TextColored(i==b.mine ? ImVec4(.43f,1,.92f,1) : ImVec4(1,1,1,1),
+                               "Fighter %u%s   %u / %u",i+1,i==b.mine?" (you)":"",b.kills[i],b.deaths[i]);
+        }
+    }
+    ImGui::End();
+    if (!b.victim || SDL_GetTicks()-b.when>=3500) return;
+    ImGui::SetNextWindowPos(ImVec2(size.x*.5f,size.y*.19f),ImGuiCond_Always,ImVec2(.5f,0));
+    if (ImGui::Begin("##ffa_ko", nullptr, flags)) {
+        if (b.killer) ImGui::Text("Fighter %u knocked out Fighter %u",b.killer,b.victim);
+        else ImGui::Text("Fighter %u was knocked out",b.victim);
+    }
+    ImGui::End();
+}
 static void meter_draw(void) {
     int n[10];
     ImGui::SetNextWindowPos(ImVec2(U(8.0f), U(8.0f)), ImGuiCond_Always);
@@ -3153,6 +3188,7 @@ static bool frame_build(void) {
     if (sQuit && PortQuit_Failed()) {
         build_quit();
     }
+    if (!sOpen && !sQuit && TagNet_Enabled()) ffa_board_draw();
     if (meter) {
         meter_draw();
     }

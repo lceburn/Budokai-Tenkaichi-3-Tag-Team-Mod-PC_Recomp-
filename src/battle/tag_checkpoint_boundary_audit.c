@@ -23,7 +23,17 @@ extern void *gEftAuraPool;extern s32 TagCheckpointDiscBuild_FreshEnd(void);
 void TagCheckpointBoundaryAudit(void){
  u32 roster[15][8],before[624],scene;unsigned actors=0,shots=0,mask=0;int index,audit=0,ancillary=0,unchanged;u8 random[2528];TcControl control;
  BtlTask *active[150];TcDiscQueue queue;TcTaskPool pool;
+ extern int Port_CheckpointJoinWindow(void);
  if(!TagCheckpointDiscBuild_FreshEnd())return;
+ /* The five-fighter preview creates all five aura tasks during warmup.
+    A KO may briefly remove a task. Don't publish that transient roster. */
+ extern int TagNet_FfaPostKo(void);
+ if(TagNet_FfaPostKo() && gEftAuraPool && *(u32 *)gEftAuraPool==5){
+  void **tasks=*(void ***)((u8 *)gEftAuraPool+0x490);
+  if(!tasks)return;
+  for(index=0;index<5;index++)if(!tasks[index])return;
+ }
+ if(Port_CheckpointJoinWindow() && !TagCheckpointGlobalTasksEligible())return;
  if(!Port_CheckpointFrameAuditBegin(gEftDisc && gEftDisc->mgr && gEftDisc->mgr->list && ((BtlTaskList *)gEftDisc->mgr->list)->head))return;
  if(!gBtlScene){Port_CheckpointFrameAuditEnd(0,0,0,1);return;}
  memcpy(before,gRandState,sizeof(before));index=gRandIndex;scene=gBtlScene->randState;

@@ -6,6 +6,19 @@ import sys
 import tempfile
 
 
+def lobby_options(argv):
+    if len(argv)!=3:
+        raise ValueError('Invalid dedicated server setup.')
+    address,setup,selection=map(int,argv)
+    capacity=10 if setup&4 else 5
+    count=(setup>>4)&15
+    if not 0<=setup<1<<28 or count>capacity or (setup&3)==3 or not -250<=selection<12:
+        raise ValueError('Invalid dedicated server setup.')
+    levels=('easy','normal','hard','idle')
+    return (ipaddress.IPv4Address(address), (('3' if capacity==10 else '1'),'2','4')[setup&3],
+            selection,1+((setup>>3)&1),[levels[(setup>>(8+2*i))&3] for i in range(count)])
+
+
 def main():
     if sys.argv[1:2]==['--runtime']:
         del sys.argv[1]
@@ -14,11 +27,23 @@ def main():
     from tag_checkpoint_direct_producer import main as launch
     root=Path(sys.executable).resolve().parents[1]
     os.chdir(root)
-    print('Dedicated server preview | 90 seconds | one player | trusted private network only')
-    print('Use matching builds. Do not forward ports. Close the regular game first.')
-    role={'1':'host','2':'player'}.get(input('1 Host   2 Join > ').strip())
-    if not role:raise ValueError('Enter 1 or 2.')
-    ip=ipaddress.IPv4Address(input('Host private IPv4 address > ').strip())
+    print('Dedicated server preview | persistent FFA | up to eight player seats (experimental) | trusted private network only')
+    print('Use matching builds. Do not forward ports. Leave the regular game at the lobby while testing.')
+    lobby=sys.argv[1:2]==['--lobby']
+    stage=2
+    if lobby:
+        ip,choice,index,stage,bots=lobby_options(sys.argv[2:5])
+        loadout=list(map(int,sys.argv[5:]))
+        if loadout and (len(loadout)!=9 or not 0<=loadout[0]<4 or any(not 0<=v<=350 for v in loadout[1:])):
+            raise ValueError('Invalid costume or equipment.')
+    else:
+        choice=input('1 Host (5 fighters)   2 Join   3 Host (10 fighters, experimental)   4 Spectate > ').strip()
+    role={'1':'host','2':'player','3':'host','4':'player'}.get(choice)
+    if not role:raise ValueError('Enter 1, 2, 3 or 4.')
+    if role=='host':
+        print('Use ~ for bot controls, map changes and restart. Idle bots remain on the field.')
+    if not lobby:
+        ip=ipaddress.IPv4Address(input('Host private IPv4 address > ').strip())
     if not any(ip in ipaddress.ip_network(net) for net in
                ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','127.0.0.0/8')):
         raise ValueError('Use a private LAN or VPN address.')
@@ -27,23 +52,35 @@ def main():
         raise ValueError('Finish normal game setup first.')
     print('First startup can take several minutes. Use the normal Online Lobby first on each PC to prepare game data.')
     print('Host address',ip,' TCP 19358')
-    args=['--data',str(data),'--independent','--manual-seat','--end','2400',
+    args=['--data',str(data),'--independent','--manual-seat','--fighters','10' if choice=='3' else '5','--end','2400',
           '--port','19358','--preview-address',str(ip),'--preview-role',role,
           '--label']
-    if role=='player':
-        from tag_demo_library import export
-        names=export(data)
-        for i,name in enumerate(names,1):
-            print(i,name)
-        index=int(input('Choose a saved base fighter > '))-1
-        if not 0<=index<len(names):raise ValueError('Invalid fighter number')
+    if lobby and role=='host':args+=['--starting-bots',*bots]
+    if choice=='4':args+=['--spectate']
+    elif role=='player':
+        if not lobby:
+            from tag_demo_library import export
+            names=export(data)
+            for i,name in enumerate(names,1):
+                print(i,name)
+            index=int(input('Choose a saved base fighter > '))-1
+            if not 0<=index<len(names):raise ValueError('Invalid fighter number')
+        if lobby and loadout:args+=['--loadout',*map(str,loadout)]
         args+=['--demo-fighter','library','--library',str(data),'--fighter-index',str(index)]
     sessions=root/'port/build/tag-online'
     sessions.mkdir(parents=True,exist_ok=True)
-    with tempfile.TemporaryDirectory(prefix='preview-',dir=sessions,ignore_cleanup_errors=True) as session:
-        args.insert(args.index('--label')+1,Path(session).name)
-        sys.argv[1:]=args
-        launch()
+    while True:
+        with tempfile.TemporaryDirectory(prefix='preview-',dir=sessions,ignore_cleanup_errors=True) as session:
+            current=args.copy()
+            current.insert(current.index('--label')+1,Path(session).name)
+            sys.argv[1:]=current+['--map-id',str(stage)]
+            action=launch()
+            if role!='host':return
+            if isinstance(action,tuple) and action[0]=='map':
+                stage=action[1]
+                print('Changing to map',stage,flush=True)
+            elif action!='restart':return
+        print('Restarting server. Players must reconnect.',flush=True)
 
 
 if __name__=='__main__':

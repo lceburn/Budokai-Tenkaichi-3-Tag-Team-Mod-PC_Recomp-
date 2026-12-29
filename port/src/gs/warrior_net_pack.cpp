@@ -64,7 +64,9 @@ struct Reader {
         std::string s((const char*)data+at,n);at+=n;if(!text_ok(s,limit,empty))throw 1;return s;}
 };
 std::vector<Form> parse(const void *data,unsigned size) {
-    if(!data || size<12 || size>WNP_MAX_BYTES || memcmp(data,magic,8))throw 1;
+    if(!data || size<12 || size>WNP_MAX_BYTES)throw 1;
+    bool extended=!memcmp(data,"TTWFFA01",8);
+    if(!extended && memcmp(data,magic,8))throw 1;
     Reader r{(const unsigned char*)data,size};unsigned count=r.word();
     if(!count || count>PORT_WARRIOR_PLAYABLE_MAX)throw 1;
     std::vector<Form> forms(count);
@@ -93,7 +95,18 @@ std::vector<Form> parse(const void *data,unsigned size) {
         }
         if(f.resource[PORT_WARRIOR_CHIP].size && !PortGame_CheckWarriorChip(r.data+f.resource[PORT_WARRIOR_CHIP].offset,(int)f.resource[PORT_WARRIOR_CHIP].size))throw 1;
     }
-    if(r.at!=size)throw 1;return forms;
+    // Only dedicated sessions accept this optional, hashed loadout trailer.
+    // Old packages and ordinary rooms retain the exact original format.
+    if(extended){
+        if(!std::getenv("BT3_PERSISTENT_FFA") || size-r.at!=44 || r.word()!=0x46464131u)throw 1;
+        unsigned selected=r.word(),costume=r.word();
+        if(selected>=count || costume>=4)throw 1;
+        for(const auto &f:forms)if(!f.resource[PortWarriors_ModelRole(costume,0)].size ||
+                                  !f.resource[PortWarriors_ModelRole(costume,1)].size)throw 1;
+        for(int i=0;i<8;i++)if(r.word()>350)throw 1;
+    }
+    if(r.at!=size)throw 1;
+    return forms;
 }
 void write(const fs::path &p,const void *data,size_t size) {
     fs::create_directories(p.parent_path());std::ofstream out(p,std::ios::binary);

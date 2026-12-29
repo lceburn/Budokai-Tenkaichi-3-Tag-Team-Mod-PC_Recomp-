@@ -498,7 +498,7 @@ try:
             victim.terminate();victim.wait(timeout=10);handle.close()
             print('Disconnected seat 2 during parallel transfer',flush=True)
     if a.preview_role:
-        while time.time()<end:
+        while True:
             if a.finish_file.exists():
                 completed=True
                 raise SystemExit(0)
@@ -509,7 +509,6 @@ try:
                         raise SystemExit(0)
                     raise RuntimeError(f'{role} exited, see {path}')
             time.sleep(.1)
-        raise TimeoutError('Preview ran past its limit')
     while any(proc.poll() is None for _,proc,_,_ in jobs) and time.time()<end:
         if env.get('BT3_LOCAL_RELAY_DEMO') and any(name=='watch0' and proc.poll() is not None for name,proc,_,_ in jobs):
             if any(name=='watch0' and proc.returncode==0 for name,proc,_,_ in jobs):

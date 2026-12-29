@@ -55,7 +55,9 @@ void TagOnline_Seed(void) {
 void Port_TagOnlineSetup(void) {
     TagNetConfig c;s32 i,t,m,actor=0;BattleItemSet items;
     TagNet_CopyConfig((u32)&c);TagSession_Leave();TagLobby_LeavePractice();
-    if(c.party && !c.practice){TagSession_Setup(c.mode,0);TagSession_Commit();}
+    {extern int TagNet_PersistentFfa(void);
+     if(TagNet_PersistentFfa()){TagSession_Setup(TAG_MODE_FREE_FOR_ALL,0);TagSession_Commit();}
+     else if(c.party && !c.practice){TagSession_Setup(c.mode,0);TagSession_Commit();}}
     if(TagNet_TeamRoom(&c)) {
         /* Three to five teams: the room's slot teams are the session's table
            (row 0 first); from here on the match is the offline one. The room

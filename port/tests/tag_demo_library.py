@@ -83,11 +83,32 @@ def choose(out):
     return result[0] if result else None
 
 
-def pack(folder,index,out,expected=None):
+def bind_loadout(dest,loadout):
+    import struct
+    selected,=(dest/'selected.form').read_bytes()
+    values=list(loadout) if loadout is not None else [0]*9
+    if len(values)!=9 or not 0<=values[0]<4 or any(not 0<=v<=350 for v in values[1:]):
+        raise ValueError('Invalid costume or equipment.')
+    if selected or any(values):
+        package=dest/'selected.wnp'
+        with package.open('r+b') as f:
+            if f.read(8)!=b'TTWPK001' or selected>=int.from_bytes(f.read(4),'big'):
+                raise ValueError('Invalid fighter form.')
+            f.seek(0)
+            f.write(b'TTWFFA01')
+            f.seek(0,2)
+            f.write(struct.pack('>4s10I',b'FFA1',selected,*values))
+        # A regular recipe rebuilds resources only. Send the complete
+        # verified selection for a non-default loadout.
+        (dest/'selected.wnr').unlink(missing_ok=True)
+
+
+def pack(folder,index,out,expected=None,loadout=None):
     # An export attempt gets its own directory so retries cannot inherit a recipe.
     import tempfile
     dest=Path(tempfile.mkdtemp(dir=out,prefix='fighter-'))
     name,=export(folder,str(index),str(dest))
+    bind_loadout(dest,loadout)
     if expected is not None and name!=expected:
         raise ValueError('The library changed. Choose the folder again.')
     print('Joining with',name,flush=True)

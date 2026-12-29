@@ -114,6 +114,9 @@ s32 TagBalance_Damage(void *victim,s32 damage,s32 flags,s32 source) {
     extern void Port_TagHitTrace(s32,s32,s32,s32,s32);
     s32 lost=BtlMember_Damage(victim,TagBalance_Modify(*(s32 *)victim,source,damage,flags),flags);
     if(TagTeam_Active()) Port_TagHitTrace(*(s32 *)victim,source,lost,TagTeam_Team(*(s32 *)victim),TagTeam_Team(source));
+    #ifdef PORT
+    if(lost>0){extern void TagLobby_FfaDamage(s32,s32);TagLobby_FfaDamage(*(s32 *)victim,source);}
+    #endif
     TagCpu_Damage(*(s32 *)victim,source,lost);
     return lost;
 }

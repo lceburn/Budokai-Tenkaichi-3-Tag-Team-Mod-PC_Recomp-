@@ -9,6 +9,13 @@ p.add_argument('--data',type=Path,help='Separate private imported data and saved
 p.add_argument('--port',type=int,default=17031);a=p.parse_args()
 cases={
  'home':('',400,False),
+ 'dedicated-favorite':('150:down,210:down,270:down,330:cross,390:left,450:cross,510:right,570:cross',650,False),
+ 'custom-base-reopen':('150:cross,240:up,300:right,360:cross,420:cross,480:cross,540:cross',635,True),
+ 'dedicated-launch':('150:down,210:down,270:down,330:cross',440,False),
+ 'dedicated-bots':('150:down,210:down,270:down,330:cross,390:down,450:cross,570:cross,630:down,690:cross,750:cross',820,False),
+ 'dedicated-picker':('150:down,210:down,270:down,330:cross,390:down,450:down,570:cross,690:up,750:right',810,False),
+ 'dedicated':('150:down,210:down,270:down',400,False),
+ 'dedicated-party':('150:down,210:down',400,False),
  'host':('150:cross,210:cross',450,False),
  'address':('150:down,210:cross',400,False),
  'lobby-entry':('150:select,210:down,250:down,290:down,330:down,350:down,390:cross',650,False),
@@ -41,9 +48,10 @@ env={k:v for k,v in os.environ.items() if not k.startswith('BT3_')}
 env.update(BT3_GS='gpu',BT3_WINDOW=a.window,BT3_FULLSCREEN='0',BT3_TAG_TEAM='1',BT3_TAG_MENU_TEST='main',BT3_MENU_LANG=a.locale,BT3_UPDATE_CHECK='0',BT3_NOSOUND='1',BT3_PACED='1',BT3_SAVES=str(out/'saves'),BT3_SETTINGS=str(out/'settings.txt'),BT3_PAD=pad,BT3_UI_SHOT=f'{end}:{shot.relative_to(root).as_posix()}')
 if a.case not in ('settings-entry','lobby-entry','modes-bottom','main-back'):env['BT3_TAG_ONLINE']='1'
 if host:env.update(BT3_TAG_HOST=str(a.port),BT3_TAG_TEST_SIZE='5,5')
-if a.case=='lobby-host-settings':env['BT3_TAG_PARTY']='1'
+if a.case in ('lobby-host-settings','dedicated-party'):env['BT3_TAG_PARTY']='1'
 if a.bt4:env['BT3_DATA']=str(root/'gamedata-bt4')
 if a.data:env['BT3_DATA']=str(a.data.resolve())
+if a.case=='dedicated-picker':env['BT3_WARRIOR_MODELS']='1'
 if a.case.startswith('custom-'):env.update(BT3_WARRIOR_MODELS='1',BT3_TAG_NET_CASE='6')
 path=out/'runtime.log'
 with path.open('w') as log:
@@ -66,13 +74,27 @@ assert 'crashed:' not in text
 expected={'lobby-host-settings':(4,4),'lobby-entry':(81,0),'settings-entry':(4,4),'modes-bottom':(4,1),'main-back':(4,0),'home':(81,0),'host':(81,2),'address':(81,1),
  'z-hard':(82,5),'z-hard-save':(81,2),'cpu-difficulty':(82,5),'cpu-save':(81,2),'room':(81,2),'fighter':(82,0),'fighter-save':(81,2),'stage':(81,4),
  'music':(81,5),'z-hard-rules':(81,6),'rules':(81,6),'options':(81,8),'roles':(81,2),'return':(4,2)}
-expected.update({'custom-tail':(82,0),'custom-share':(81,2),'custom-reopen':(82,0)})
+expected.update({'dedicated-favorite':(81,11),'custom-base-reopen':(82,0),'dedicated-launch':(81,11),'dedicated-bots':(81,12),'dedicated-picker':(82,0),'dedicated':(81,0),'dedicated-party':(81,0),'custom-tail':(82,0),'custom-share':(81,2),'custom-reopen':(82,0)})
 states=[tuple(map(int,m)) for m in re.findall(r'page=(\d+) state=(\d+),',text)]
 assert states[-1]==expected[a.case], (a.case,states[-1],expected[a.case])
+if a.case.startswith('dedicated'):
+ assert 'page=81 state=0,4,1,' in text
+ assert 'Dedicated preview started pid=' not in text
+ if a.case=='dedicated-picker':assert re.search(r'page=82 state=0,-1,\d+,250,0',text),text[-1500:]
+if a.case=='dedicated-favorite':
+ assert (out/'saves/dedicated-favorite.txt').read_text().strip()=='2130706433'
+ assert 'state=11,2,1,' in text
+if a.case=='custom-base-reopen':
+ assert re.search(r'frame=54\d page=82 state=0,-1,\d+,250,0',text)
+ assert 'Character selected. Files will sync' in text
 if a.case=='z-hard-save':assert 'state=6,-1,4,' in text, text[-2500:]
 if a.case=='roles':assert 'state=2,1,2,0,3' in text
 if a.case=='fighter-save':assert re.search(r'page=81 state=2,0,2,0,3',text)
-if a.case in ('custom-share','custom-reopen'):assert 'custom assets: admitted owner=0 first=512 forms=2' in text
+# The picker now defers transfer until all players ready up. The paired
+# --custom-transform test checks admission of both forms after that point.
+if a.case in ('custom-share','custom-reopen'):
+ assert 'Character selected. Files will sync after everyone readies up.' in text
+ assert re.search(r'page=81 state=2,0,2,0,3',text)
 if a.case=='custom-tail':assert re.search(r'page=82 state=0,-1,\d+,250,0',text),text[-1500:]
 if a.case=='custom-reopen':assert re.search(r'frame=60\d page=82 state=0,-1,\d+,250,0',text),text[-1500:]
 if a.case.startswith('custom-'):assert not any(state in ((81,11),(81,12)) for state in states), 'Separate custom picker page was used'

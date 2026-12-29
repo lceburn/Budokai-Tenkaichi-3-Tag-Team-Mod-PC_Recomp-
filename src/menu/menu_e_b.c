@@ -2842,7 +2842,7 @@ s32 TeamSel_PickOnline(TsMember *member,s32 cpu,s32 *level,s32 revision) {
     Pad_SetRepeat(20,5);ColorFade_StartIn(0,0,0,12);
     while(1) {
         TagNet_MenuPoll();TagNet_Status(&status);
-        if(!done && (status.phase!=2 || status.config.revision!=revision)) {
+        if(!done && (revision==-1 ? status.phase!=1 : (status.phase!=2 || status.config.revision!=revision))) {
             done=1;result=0;ColorFade_StartOut(0,0,0,12);
         }
         Job_Run();Gfx_BeginFrame();TeamSel_UpdateFaceLoad();TeamSel_UpdateStageLoad();

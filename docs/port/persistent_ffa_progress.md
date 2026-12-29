@@ -6872,3 +6872,338 @@ Separate post-run comparisons through 2400 matched 137 guest and
 64 player samples for state and effects, 60 matching attack frames
 in [2344,4000), zero host input gaps. The two .cmd entry points also
 reached active and exited zero on timeout in an idle run.
+
+### Persistent two-seat preview
+
+The standalone preview uses two relay players in a four-actor free-for-all.
+Q stops the coordinator. The startup timeout remains. A running match has
+no demo countdown. Scores are per actor in the host console. Confirmed
+frames commit kills and deaths. The respawn uses terrain and separation
+checks and falls back to the current position if no candidate passes.
+
+Run port/tests/tag_persistent_ffa.py --data port/build/checkpoint-probe/editor-data
+on Windows with the local slot and edited fixtures. In ffa-81e92e3e43 both
+custom player clients connected together, sent pad attacks, and agreed with
+the two producers on forced damage respawns at source frames 3601 and 4801.
+After both disconnected a fresh process verified frame 7871, activated at
+8044 and sent attacks through 8884. The harness stopped at 9000. This covers
+the earlier admission failure after the diagnostic tick limit. Live admission
+proofs continue in memory while the large diagnostic tail output is disabled.
+
+Remaining limits include eight selection history entries, two supporting
+simulation seats, slot-based scores, and growing text logs. Verify actual
+combat KOs and extended sessions on separate machines before shipping.
+
+### Three-player standalone FFA, five actors
+
+The preview starts two supporting producers and allows three joining players
+in a 2+3 native layout. All fighters use the existing FFA rules. The earlier
+four-actor forced-KO regression remains the default for tag_persistent_ffa.py.
+Use --natural for sustained Triangle attacks or --mixed for charge and fire.
+Both modes use three independent local client processes and no damage probe.
+
+- ffa-9971296b4d reached 18000 frames. All three sent attacks. Actor 4 KO'd
+  actor 0 at 11507 and the host logged actor 0 attacking again at 12653.
+  Offers began at 2224, 3124 and 6904. Unsupported effect tasks delayed the
+  next usable checkpoint from boundary 2879 until 6249. Keep the safety check.
+- ffa-64aa2844e0 reached 18000 with each player dealing recorded damage.
+  The original KO assertion failed because this spaced volley produced no KO.
+  The reports were checked separately with check_session against saved logs.
+  Mixed checks hits, natural still requires an actual KO.
+
+These were local Windows development runs with scripted inputs. Three-device
+testing, repeated natural KOs, long-session seat turnover beyond the selection
+limit, and packaging the standalone preview remain outstanding.
+
+### Opening group and late replacements on Windows
+
+The five-actor private preview overlaps the file transfer and capture and
+checks for a supported checkpoint every simulation tick while a receiver
+is waiting. Opening seats can hold inputs while the rest of the initial
+group pins its snapshots. The wait expires 900 input frames after the first
+offer and cannot hold an already playing client. This trades some latency
+for the first seat for a shorter wait for the last one. No change to
+ordinary rooms. The third offer (queue to scheduled start, 60 input frames
+per second) was 31-36 seconds in local runs compared with about 93 in
+ffa-9971296b4d. This excludes client startup and is not a network benchmark.
+
+- ffa-3faaa56c91 recorded a KO and then failed roster preflight on rejoin.
+  Actor 0 had 75 pose nodes instead of 66 for character 3, costume 0.
+  Suppressing battle damage costume reloads in persistent FFA only got
+  later attempts past roster restore. Damage and respawn remain enabled.
+- ffa-09f80e04b2 passed the default two-seat forced KO test including two
+  respawns with matching coordinates, an empty room and a returning player.
+- Three packaged loopback clients choosing the same saved fighter received
+  seats and exited cleanly with all 14 files checked unchanged.
+- port/tests/tag_persistent_ffa.py --turnover with --data pointing at the
+  isolated test library uses actual combat inputs and two seat changes.
+  ffa-231bdabc0f rejected a replacement after tick 7791 with active impacts.
+  ffa-4ec0cb1b7a rejected after tick 7058 even without impacts.
+  ffa-7335b12d23 loaded tick 7100. At 7110 the aura and libc RNG already
+  diverged, with the host ahead by 97 draws. Blink diverged by 7170.
+  The peers already in the room matched their common samples.
+
+ffa-3e90cf9694 showed different aura draw ordering on the first tick
+following boundary 15143. Normalize live aura task traversal by owner
+before persistent FFA updates. Preserve native slots and all proof checks.
+BT3_FFA_TRACE_JOIN=1 in the development driver collects bounded late
+samples and a diagnostic RNG dump. Leave it off in ordinary play.
+
+ffa-0ab92f96a4 passed --turnover through 24000 frames. Third admission
+33.92 simulation seconds. Two natural KOs (9793 and 18363), verified
+replacements (15491 and 19811), shots after both returns in seats 2 and 4.
+511 matching canonical sections for return1 through tick 9180. Return2
+joined after the diagnostic sample range and passed live proof only.
+Three identical packaged fighter selections and clean exit passed again.
+Single machine only. Separate computers, unrestricted sustained fire and
+longer turnover remain unverified. No launcher publication.
+
+### Persistent preview damage and preferences
+
+The stock damaged costume is enabled again. The validated roster's gauge
+variant drives the receiver's private reload job before live pose restore.
+The game still rejects differing pose graphs or unverified snapshots.
+ffa-9af17e3088 recovered the first seat, but the second snapshot had an
+aura task mask of 30 instead of the receiver's 31. Requiring all five
+during startup delayed the third connection in ffa-8e47946827. Only
+defer incomplete aura snapshots after confirmed KOs on five-actor hosts.
+
+ffa-d6e9fd6150 --turnover passed to 24000 on Windows loopback. Third
+seat 35.98s from queuing. Actor 0 damaged model prepared at warmup 269
+on both returns, proofs 15491/19691, seats 3 and 2 fired. Natural KOs
+at 10511 and 22693. Both returns followed the first KO. This does not
+exercise every model variant or indefinite absence of an aura task.
+
+Standalone preview imports bounded combat and camera values from
+settings.txt into private files. No arbitrary external mod loading.
+Three packaged clients with the same saved fighter and enabled combat
+flags connected and closed, 14 library files and settings unchanged.
+test_ffa_preview.py covers command parsing and settings. With simulated
+console input a real empty server restarted, became ready, then stopped.
+Press ~ in the hosting terminal for players, scores, restart and stop.
+Restart disconnects clients. No cross-PC or complete move coverage yet.
+
+## Persistent preview standings and scripted fill
+
+55cd52d8 added F6 standings and a short confirmed KO notice. In local
+Windows ffa-c4cfb3ba9f the two joins saw both KOs, then a fresh client
+received sequence 2 silently after the initial clients disconnected.
+
+The ten-fighter baseline ffa-099eb28309 reached frame 18000 but failed
+the natural KO assertion. The lobby rows are grouped by team while
+actors are interleaved. For the persistent 5+5 case only, explicitly
+assign the actor's pad to its matching index. Reserve three human relay
+streams (2-4) as before. Record ten input lanes so all other fighters
+can receive host-generated scripted inputs without enabling private AI
+or reading the console on a remote machine.
+
+ServerPreview choice 3 hosts ten fighters. Choice 1 still hosts five.
+Use choice 2 for either join. Two scripts run by default. The terminal
+accepts bots N, addbot, removebot, fill N (total including assigned
+players), bots (status), difficulty easy/normal/hard (attack frequency).
+These control pad activity. Uncontrolled fighters remain in the arena
+and can be hit. Totals belong to slots. This is not native CPU strategy.
+Human relay ownership takes priority even before a console refresh.
+
+Windows loopback ffa-5182afe654 passed through 8400. Three player seats,
+seven scripted opponents on hard, then zero, then two on easy. Hit logs
+showed damage from all ten actors. Third seat scheduled after 57.02 s.
+The staged ten-fighter executable accepted three clients using the same
+saved Slot 01 via Join. All four processes exited 0. Fourteen library
+files and settings matched. No public network or launcher test here.
+
+ffa-9668206372 ten fighters with hard fill after all three offers:
+the third seat was scheduled after 36.87 simulation seconds. Passed
+through frame 18000. At 13625 actor 2 knocked out actor 8. Each client
+showed that KO exactly once. Actor 8 dealt damage again after recovery.
+These were local processes. Rejoin under full bot load remains unproven.
+
+## Expanded persistent FFA preview and turnover
+
+Standalone host choice 3 supports four input lanes on ten actors.
+The high two bits of the roster schedule allow four replacement lanes.
+Further expansion requires a revised roster encoding. Host choice 1
+retains three player seats on five actors. One additional read-only
+viewer (choice 4) joins via verified roster history and the checkpoint
+proof. The host includes that viewer in later fighter distribution and
+confirmation, without accepting controller messages or fighter uploads.
+Hard scripted opponents now choose between melee and ranged attack by
+target distance. Console map 1 and map 2 restart the session, disconnect
+players and clear scores. Stage 2 is the better-tested default.
+
+Windows local evidence, separate runs:
+- ffa-69151e3536 two live bot takeovers and two replacements completed
+  with manual bot control intervention. Capture was blocked by active
+  gEftKiBlastClass tasks. These remain outside the transferable state.
+- ffa-bb8f779741 --turnover --ten passed unattended through 24000.
+  Two natural KOs at 18141 and 20471, both replacements attacked.
+  Second return queued at 19129, control scheduled at 23612. This
+  preceded the spectator changes. The coordinator now also rearms on
+  distribution completion if the snapshot preceded the final file.
+  That rearm is unit-tested, not yet timed under a second long run.
+  Bots use melee briefly during stale captures without changing player
+  commands. Maximum three seconds per window, at least 480 frames
+  between starts. No forced acceptance of unsafe state.
+- ffa-212fcdf7ab on stage 1, continuous fire prevented fourth capture.
+  ffa-0898a029d9 stage 1 with spaced attacks rejected a proof for the
+  third join during parallel load. Do not assume either is fixed.
+- ffa-59540b7e2d --viewer passed including second fighter, scoreboard
+  and viewer departure. ffa-ff5b48ab54 --four passed on stage 2 with
+  mixed inputs to 6600. Fourth queued 1312, scheduled 4532.
+- Staged Windows runtime with scripted terminal input changed from
+  stage 2 to stage 1 on restart and published on both. Packaged Windows
+  run with four identical Slot 01 fighters plus a spectator verified
+  the final bind on the viewer. All processes exited 0, settings and
+  fourteen library files unchanged. All tests used loopback.
+
+## Dedicated Server menu and joins under fire
+
+The Windows preview adds Dedicated Server (Preview) to both online home
+pages. The entry starts the adjacent ServerPreview.exe once in a separate
+console. Host, Join, Watch and Back retain their existing IDs. The regular
+game can stay in its lobby. The separate FFA Preview.cmd starts the test
+engine without replacing Play.exe or TagTeam.exe. Run on trusted LAN/VPN
+only. Use matching builds because the preview roster format changed.
+
+Two simulation peers retain controllers 0 and 1. The ten-actor preview
+allows up to eight remote inputs using a three-bit lane and 29-bit scheduled
+frame. Character history is bounded to 16 selections and the existing
+19 session resources including linked forms. Five-actor hosting stays at
+three seats. The initial ten-fighter group shares one 60-second simulation
+deadline. It can wait up to eight seconds after the last scheduled swap for
+a confirmed post-load checkpoint within that deadline. Active players
+never enter this waiting state again.
+
+A ten-fighter join can reuse a snapshot from the current roster taken
+before character distribution. Snapshot age at selection is limited to
+1,800 frames. Additional feed batches use a 600-frame window reconstructed
+from the original stamped, confirmed inputs within 2,400 frames of the
+live head. The receiver still needs a current matching state proof before
+control. The fixed diagnostic endpoint moved to tick 4800 on this path
+while the ongoing 30-tick samples and freshness requirement remain.
+The bot assist also watches frame progress when a capture fails eligibility
+before it produces a refusal report. This does not serialize unsupported
+live effects. Continuous fire beyond the retained window can still block
+a new join.
+
+Windows loopback evidence
+- ffa-1115ff33df five concurrent custom clients through frame 7200 on
+  stage 1, before the subsequent late-join changes.
+- ffa-166a48cb8a and ffa-59fc240ff3 reproduced a timeout during fire.
+  ffa-e6cf5bc8e4 backfilled but failed the old tick 2400 deadline.
+- ffa-9eb6d89dbb passed --four --late --continuous --map-id 1 to frame
+  8400. All three prior clients shot during admission. The fourth used
+  snapshot 3377, backfilled from 3394 at head 4328, verified at 6159 and
+  fired at 6276 after queue promotion at 3600 (44.60 simulation seconds).
+- Five console tests, backfill ring wrap and rejection checks, rendered
+  dedicated-launch, dedicated-party, host and address checks passed.
+  The lobby opened the packaged coordinator. No multi-PC tests or full
+  regular online match regression in this pass.
+- ffa-6cdf10c446 passed --four --players 6 on stage 2 through frame 8400.
+  All six clients attacked with independent seats, including repeated
+  character packages. The last 600 frames took 14.735 seconds with
+  eight game processes on one PC. Seats seven and eight remain untested.
+
+
+## Beta 59 experimental private LAN candidate
+
+Windows local loopback, map 2, ten actors. The game hash for the second
+candidate (PreviewGame.exe, SHA-256) is e9e7b5f3ae854c76a105287ff70deeafba2709339cc2f28aef9b199891158945.
+The normal game is byte-identical to Beta 58. The optional entry points
+are engine/FFA Preview.cmd and engine/ServerPreview.exe.
+
+The preloaded receiver queue now allows 210 seconds on ten actors, with
+a 225 second outer deadline. Transfer stalls still time out independently.
+Initial groups of seven or eight can wait for up to 7200 simulation frames,
+sharing one deadline. Once active, players cannot be paused by later joins.
+Do not publish incomplete aura task masks to fresh FFA receivers. This
+defers capture, so sustained attacks can still delay joining. During
+earlier turnover tests the state check rejected replay across active
+combat. The exact cause of intermittent divergence remains open. A rejected
+pre-admission verification can start one clean client session. No proof
+check is skipped and the rejected process never receives control.
+
+Evidence with port/tests/tag_persistent_ffa.py and local imported data
+
+- ffa-d947d92d36 --four --players 8 through 9600, all eight entered
+  together at 7343. Last 600 frames took 16.728 seconds on one PC.
+- ffa-becf31d8bd --four --players 7 through 9000. Both runs checked
+  independent controls, repeated custom packages, attacks and progress.
+- ffa-38774fcf70 --ten --turnover --gameplay through 24000. Both bots
+  took over, two replacements verified at 16299 and 20379 and attacked.
+  Natural scores at 18327 and 22817. No retry required on that run.
+- retry-8717a4403 forced BT3_CHECKPOINT_VERIFY_BAD_HASH_TEST on the
+  first watch0 only. Rejected serial 3 at 2259, accepted serial 8 at
+  3219, controlled seat 2 at 3332, confirmed a shot.
+- Seven preview console, preferences and retry checks. Signed archives
+  verified locally. The upgrade preserved 169 test files. Upgraded preview
+  passed native charge guard, transformation burst, four Blast 2 checks
+  and menu launch, party, host and join address checks.
+
+Not published. Confirm actual cross-PC play on a trusted private LAN or VPN.
+External scripts, unrestricted effects and public internet exposure are
+outside this test. Bot removal leaves the fighter inactive. Map changes and
+restarts clear scores, bot configuration and all connections.
+
+
+## Dedicated server setup and empty fighter slots
+
+The new Online Lobby > Dedicated Server (Preview) screen supersedes the
+earlier console-only launch and inactive fighter limitation. Use matching
+builds on a trusted private LAN or VPN. The preview uses TCP 19358. Do
+not forward it publicly.
+
+- Set Server IP to the host's private IPv4 address on both computers.
+  For a solo test leave it at 127.0.0.1. Save favorite stores one IP in
+  the saves directory. Load favorite restores it without connecting.
+- Choose Set up a server, cycle the five or ten fighter limit, map 1 or 2,
+  starting bot count and each bot's behavior. Select Start server.
+  Leave that console running. The host may also join from the lobby.
+- Join opens the normal fighter picker. Select a saved custom base fighter
+  or a stock form. Stock selections are generated as temporary single-form
+  fighters using the matching roster source. This preview does not transfer
+  picker equipment or alternate costumes. Spectate skips character selection.
+- In the server console press ~ and enter bots to list the actual active
+  slot numbers. Use difficulty 2 idle, difficulty 2 easy, difficulty 2 normal
+  or difficulty 2 hard for slot 2. Global difficulty resets overrides.
+  These are scripted opponents. Idle keeps a targetable fighter on the field.
+  Use removebot 2 to vacate slot 2, bots 0 to remove all bots, addbot for
+  another bot or fill 5 to maintain five fighters including humans.
+  Slots remain allocated internally for reuse. Map 1, map 2 and restart
+  disconnect players and reset the session to its launch settings.
+  Q outside command mode stops the preview.
+
+Windows local checks on the development machine:
+- Three independent players and seven bots. The host, simulation peer
+  and all three clients recorded vacant actor masks 0, 995 and 992 as
+  seven bots were removed and two were added back.
+- Packaged loopback host with an idle and a normal bot. A stock selection
+  reached Player seat active. A separate run drove the native setup screen
+  and custom picker through to relay input on seat 2.
+- Eight console/setup tests, native menu captures, favorite save/load,
+  party navigation, normal stock selection and single-form custom reopen.
+  The legacy linked-form reopen test expects a different fixture and
+  did not pass with the single-form library.
+
+Local preview only. Physical cross-computer testing and signing are pending.
+
+## Beta 59 dedicated preview loadouts
+
+The dedicated preview now carries the chosen linked form, alternate costume
+and eight equipment IDs from the same team selector as regular rooms. For
+non-default selections, the dedicated-only TTWFFA01 package includes the
+selection in its verified bytes. Default selections keep TTWPK001. Choose
+a costume available on every linked form. Stock picks remain single-form
+temporary fighters. Changing equipment consumes another session selection.
+
+The two-form Windows fixture used reciprocal transformation slot 0 links.
+Regular host and guest verified both forms, transformed, returned to base
+and preserved saved libraries. Menu-only tests check deferred selection and
+reopening, since actual sharing begins when all players ready up.
+Packaged local five-fighter FFA tests verified a two-form fighter with
+costume 1 and item IDs 1 through 8 on all three processes before relay
+control. A separate controller-scripted menu run selected costume 1 with
+default gear and reached the same control point. The full native combat
+effects of every item and physical cross-PC play remain unverified.
+The signed update was applied to a separate Beta 58 test copy and
+preserved all 22 checked personal files.

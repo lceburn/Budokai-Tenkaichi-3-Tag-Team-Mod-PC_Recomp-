@@ -1074,7 +1074,8 @@ s32 TagTeam_CheckEnd(s32 timeUp) {
     BattleResult *result = Battle_GetResult();
     s32 live[TAG_TEAM_CAPACITY] = {0}, hp[TAG_TEAM_CAPACITY] = {0};
     s32 i, remaining=0, best=-1, tied=0;
-    if(TagLobby_Practice())return 0;
+    {extern int TagNet_PersistentFfa(void);
+     if(TagLobby_Practice() || TagNet_PersistentFfa())return 0;}
     if(squadTeams>=3) return check_end_squads(timeUp);
     if(TagSession_Mode()==TAG_MODE_TRAINING && !timeUp) return 0;
     for (i = 0; i < count; i++) {

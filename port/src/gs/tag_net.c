@@ -56,7 +56,7 @@ enum { PROTOCOL=13, MAGIC=0x544e4554, PAD=18, RING=8192, MAX_PACKET=4096, QUEUE=
        TN_CUSTOM_OFFER,TN_CUSTOM_ACCEPT,TN_CUSTOM_RESULT,TN_CUSTOM_PICK,TN_CUSTOM_SYNC,
        TN_CUSTOM_RECIPE_BEGIN,TN_CUSTOM_RECIPE_CHUNK,TN_CUSTOM_RECIPE_END,TN_CUSTOM_RECIPE_RESULT,
        TN_CHECKPOINT_REQUEST,TN_CHECKPOINT_BEGIN,TN_CHECKPOINT_CHUNK,TN_CHECKPOINT_END,TN_CHECKPOINT_ACK,
-       TN_CHECKPOINT_FEED_REQUEST,TN_CHECKPOINT_FEED_DATA,TN_CHECKPOINT_FEED_STATUS,TN_CHECKPOINT_BOOT,TN_CHECKPOINT_VERIFY,TN_CHECKPOINT_REFRESH,TN_SEAT_OFFER,TN_SEAT_PAD,TN_FFA_CHECK,TN_FFA_ACK,TN_FFA_RECIPE,TN_FFA_NEED,TN_FFA_FULL,TN_FFA_DONE,TN_FFA_SWAP,TN_FFA_ROSTER,
+       TN_CHECKPOINT_FEED_REQUEST,TN_CHECKPOINT_FEED_DATA,TN_CHECKPOINT_FEED_STATUS,TN_CHECKPOINT_BOOT,TN_CHECKPOINT_VERIFY,TN_CHECKPOINT_REFRESH,TN_SEAT_OFFER,TN_SEAT_PAD,TN_FFA_CHECK,TN_FFA_ACK,TN_FFA_RECIPE,TN_FFA_NEED,TN_FFA_FULL,TN_FFA_DONE,TN_FFA_SWAP,TN_FFA_ROSTER,TN_FFA_BOARD,
        PEERS=TN_PLAYERS+TN_SPECTATORS-1, DELAY=2, DELAY_MAX=5, ROLLBACK=8, WINDOW_MAX=12,
        /* Pings go out every second. The host hands a loaded lobby member that is silent for SILENT_MS to the
           CPU; a guest gives the host itself HOST_SILENT_MS. LOAD_MS and RESULT_MS bound the other two waits. */
@@ -67,6 +67,7 @@ typedef struct Peer {
     tn_socket fd;
     int role,hello,loaded,connecting,finished,bootstrap;
     Uint64 admissionOrder;
+    int watchOnly; /* 1 waiting for verification, 2 following without a controller */
     unsigned preloading,queuedBytes,queuedRequest;
     unsigned char queuedOffer[MAX_PACKET];
     unsigned char rx[MAX_PACKET+8],tx[QUEUE];
@@ -95,6 +96,11 @@ typedef struct Peer {
     int feedStarted,feedPending,feedDone;Uint64 feedClock,feedDeadline;
 } Peer;
 static Peer peers[PEERS];
+static Peer *preview_viewer(int minimum){
+    for(int i=0;i<PEERS;i++)if(peers[i].hello && !peers[i].gone && peers[i].watchOnly>=minimum)return &peers[i];
+    return NULL;
+}
+static int viewing_ffa(void){return getenv("BT3_FFA_WATCH_ONLY") && getenv("BT3_PERSISTENT_FFA");}
 static WncCatalog customCatalog;
 static int customLocalRoom[PORT_WARRIOR_PLAYABLE_MAX];
 static unsigned customSerial=1,customSelfGeneration=1,customAckSent;
@@ -306,6 +312,20 @@ static int checkpointProofStatus;
 int TagNet_PreparingReplacement(void);
 static int fast_receiver_test(void);
 static unsigned frameAuditLast=~0u,frameAuditSamples,frameAuditEpoch,frameAuditActive;
+/* While a receiver is waiting, inspect each eligible native update
+   for a short gap between shots. Don't construct a packet just to reject
+   a known unsupported task. Retain the normal cadence for idle servers. */
+int Port_CheckpointJoinWindow(void){
+ if(!host || phase!=4 || resim || !freshSaved || freshPending || wholeRecaptureFrame ||
+    frame<=freshFrame || frame-freshFrame<256 || !getenv("BT3_PERSISTENT_FFA") ||
+    !getenv("BT3_LOCAL_RELAY_DEMO") || !checkpoint_direct_enabled())return 0;
+ for(int i=0;i<PEERS;i++){
+  Peer *p=&peers[i];
+  if(p->bootstrap && p->fd!=TN_BAD && !p->gone && !p->checkpointTxBound &&
+     !p->checkpointDone && !p->admissionOrder)return 1;
+ }
+ return 0;
+}
 int Port_CheckpointFrameAuditBegin(unsigned active){
  unsigned appeared;int retry=getenv("BT3_CHECKPOINT_WHOLE_LIVE_TEST") && wholeRecaptureFrame && frame==wholeRecaptureFrame;
  if(!getenv("BT3_CHECKPOINT_FRAME_AUDIT") || phase!=4 || (resim && !retry))return 0;
@@ -346,7 +366,7 @@ int Port_CheckpointFrameAuditBegin(unsigned active){
    }else if(interval==300 && frame-freshFrame<interval+160)return 0;
   }
   if(interval>=256 && interval<=1200 && limit>=1 && limit<=8 && TagNet_CheckpointWholeCaptureReady() &&
-   TcCaptureSchedule_Due(&captureSchedule,roundId,frame,freshFrame,interval,30,checkpoint_periodic_ready(limit),resim)){
+   TcCaptureSchedule_Due(&captureSchedule,roundId,frame,freshFrame,interval,Port_CheckpointJoinWindow()?2:30,checkpoint_periodic_ready(limit),resim)){
    Port_CheckpointWholeRetry();periodicAttemptFrame=frame;frameAuditLast=frame;frameAuditSamples++;frameAuditActive=!!active;
    fprintf(stderr,"checkpoint periodic: ATTEMPT frame=%u tick=%u previous=%u interval=%u; checked eligibility required, prior wire generation retained\n",frame,checkpoint_origin_tick()+(frame-(unsigned)checkpoint_origin()->boundary)/2,freshFrame,interval);return 1;
   }
@@ -707,6 +727,49 @@ static int enabled=-1,nativeMenu;
 int TagNet_Enabled(void) { if(enabled<0)enabled=getenv("BT3_TAG_ONLINE")!=NULL;return enabled; }
 void TagNet_Enable(int on) { enabled=on!=0; }
 void TagNet_Party(int on) {partyEnabled=on!=0;}
+/* Open only the packaged sibling. No user-supplied executable or shell. */
+unsigned TagNet_DedicatedFavorite(unsigned ip) {
+    const char *root=getenv("BT3_SAVES");
+    char file[1024]; unsigned saved=0;
+    if(snprintf(file,sizeof(file),"%s/dedicated-favorite.txt",root?root:"saves")>=sizeof(file))return 0;
+    FILE *f=fopen(file,ip?"w":"r");
+    if(!f)return 0;
+    if(ip){if(fprintf(f,"%u\n",ip)>0)saved=ip;}
+    else if(fscanf(f,"%u",&saved)!=1)saved=0;
+    return fclose(f)==0?saved:0;
+}
+int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address) {
+#ifdef _WIN32
+    static HANDLE windows[2];
+    HANDLE *running=&windows[(setup&3)!=0];
+    WCHAR path[MAX_PATH],command[MAX_PATH+192];
+    STARTUPINFOW si={0};
+    PROCESS_INFORMATION pi={0};
+    if(phase!=1 || getenv("BT3_PERSISTENT_FFA"))return 0;
+    if(*running){
+        if(WaitForSingleObject(*running,0)!=WAIT_OBJECT_0)return 2;
+        CloseHandle(*running);*running=NULL;
+    }
+    DWORD len=GetModuleFileNameW(NULL,path,MAX_PATH);
+    if(!len || len>=MAX_PATH)return 0;
+    WCHAR *leaf=wcsrchr(path,L'\\');
+    if(!leaf || leaf-path+1+sizeof(L"ServerPreview.exe")/sizeof(WCHAR)>MAX_PATH)return 0;
+    wcscpy(leaf+1,L"ServerPreview.exe");
+    const TlLoadout *pick=(const TlLoadout *)(uintptr_t)address;
+    if(!pick || (unsigned)pick->costume>=4)return 0;
+    const int *items=pick->items;
+    for(int i=0;i<8;i++)if((unsigned)items[i]>350)return 0;
+    if(swprintf(command,MAX_PATH+192,L"\"%ls\" --lobby %u %u %d %d %d %d %d %d %d %d %d %d",
+       path,ip,setup,fighter,pick->costume,items[0],items[1],items[2],items[3],items[4],items[5],items[6],items[7])<0)return 0;
+    si.cb=sizeof(si);
+    if(!CreateProcessW(path,command,NULL,NULL,FALSE,CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi))return 0;
+    CloseHandle(pi.hThread);*running=pi.hProcess;
+    fprintf(stderr,"Dedicated preview started pid=%lu\n",(unsigned long)pi.dwProcessId);
+    return 1;
+#else
+    return 0;
+#endif
+}
 int TagNet_IsParty(void) {if(partyEnabled<0)partyEnabled=getenv("BT3_TAG_PARTY")!=NULL;return partyEnabled;}
 int TagNet_IsPractice(void) {return TagNet_IsParty() && config.practice && phase>=3 && phase<=4;}
 int TagNet_Observer(void) {
@@ -805,12 +868,26 @@ int TagNet_DualSeat(void){
          (!getenv("BT3_CHECKPOINT_SWAP_TEST") &&
         !getenv("BT3_CHECKPOINT_LIVE_RECIPE") && !getenv("BT3_CHECKPOINT_WARRIOR_FILE")));
 }
+int TagNet_PersistentFfa(void);
 static unsigned relay_count(void){
+    if(config.size[0]==5 && config.size[1]==5 && TagNet_DualSeat() &&
+       TagNet_PersistentFfa() && getenv("BT3_CHECKPOINT_THIRD_SEAT"))return 8;
     if(!TagNet_DualSeat())return 1;
     return config.size[0]+config.size[1]>=5 && getenv("BT3_CHECKPOINT_DUAL_CUSTOM") &&
            getenv("BT3_CHECKPOINT_THIRD_SEAT")?3:2;
 }
+/* The two original simulation peers keep their pads. The other eight
+   may be driven by players or by host-generated inputs. */
+static int preview_ten(void){
+    return config.size[0]==5 && config.size[1]==5 && TagNet_PersistentFfa();
+}
+/* Preloaded clients in a ten-fighter preview wait behind up to seven
+   verified roster changes. Keep this separate from transfer deadlines. */
+static unsigned checkpoint_queue_ms(void){
+    return preview_ten()?210000u:90000u;
+}
 static unsigned input_mask(void) {
+    if(preview_ten())return (1u<<10)-1;
     if(independent_seat())return (1u<<(2+relay_count()))-1;
     if(!config.party)return player_mask();
     return config.practice?(1u<<TN_PLAYERS)-1:player_mask()|1u;
@@ -884,6 +961,55 @@ int TagNet_Role(void) {
 int TagNet_MenuInput(void) {
     int value;SDL_LockSpinlock(&uiLock);value=status.phase!=4 || hostMenu;SDL_UnlockSpinlock(&uiLock);
     return TagNet_Enabled() && value;
+}
+/* Private preview process only. Queue KOs by simulation frame so replays
+   replace predictions and only confirmed events reach the console. */
+int TagNet_PersistentFfa(void){
+ return getenv("BT3_PERSISTENT_FFA") && getenv("BT3_LOCAL_RELAY_DEMO") && independent_seat();
+}
+static struct {unsigned mask;int owner[TN_PLAYERS];} ffaKo[RING];
+static unsigned ffaKills[TN_PLAYERS],ffaDeaths[TN_PLAYERS];
+void TagNet_FfaKo(int victim,int source){
+ if(!host || !TagNet_PersistentFfa() || (unsigned)victim>=TN_PLAYERS)return;
+ ffaKo[frame%RING].mask|=1u<<victim;
+ ffaKo[frame%RING].owner[victim]=source==victim || (unsigned)source>=TN_PLAYERS?-1:source;
+}
+int TagNet_FfaPostKo(void){
+ if(!host || !TagNet_PersistentFfa())return 0;
+ for(int i=0;i<TN_PLAYERS;i++)if(ffaDeaths[i])return 1;
+ return 0;
+}
+static TagFfaBoard ffaBoard;
+static unsigned ffaSequence;
+static void ffa_broadcast_score(int,int);
+int TagNet_FfaBoard(TagFfaBoard *out){
+ SDL_LockSpinlock(&uiLock);
+ *out=ffaBoard;
+ SDL_UnlockSpinlock(&uiLock);
+ return out->count!=0;
+}
+static void ffa_score(unsigned at){
+ for(int v=0;v<TN_PLAYERS;v++)if(ffaKo[at%RING].mask&(1u<<v)){
+  int k=ffaKo[at%RING].owner[v];
+  if(k>=0)ffaKills[k]++;
+  ffaDeaths[v]++;
+  ffa_broadcast_score(k,v);
+  fprintf(stderr,"FFA score frame=%u killer=%d victim=%d kills=%u deaths=%u\n",
+          at,k,v,k>=0?ffaKills[k]:0,ffaDeaths[v]);
+ }
+}
+int TagNet_FfaProbe(void){
+ if(!getenv("BT3_FFA_KO_PROBE"))return 0;
+ unsigned at=frame;
+ if(checkpointObserver){
+  if(!replayLoaded || frame<=replayBase)return 0;
+  at=replayTail.boundary+(frame-replayBase);
+ }
+ return at==3601 || at==4801;
+}
+void TagNet_FfaProbeReport(int k,int v,int enemy,int hp,int x,int z){
+ fprintf(stderr,"FFA respawn test: source=%u killer=%d victim=%d enemy=%d hp=%d x=%d z=%d\n",
+         checkpointObserver?(unsigned)replayTail.boundary+(frame-replayBase):frame,k,v,enemy,hp,x,z);
 }
 int TagNet_TestCase(void) {const char *s=getenv("BT3_TAG_NET_CASE");return s?atoi(s):0;}
 static int test_practice_round(void) {
@@ -1088,6 +1214,16 @@ void TagNet_CopyConfig(unsigned addr) {
     TagNetConfig *out=(TagNetConfig *)(uintptr_t)addr;
     memcpy(out,&config,sizeof(config));
     /* Reserve a controller only in the battle copy, never in lobby readiness. */
+    if(preview_ten()){
+        for(int actor=0;actor<10;actor++){
+            int row=(actor&1)*5+actor/2;
+            out->owner[row]=actor;
+            if(ffaReserved && actor>=2 && actor<2+(int)relay_count()){
+                out->chara[row]=PORT_WARRIOR_SESSION_FIRST;out->costume[row]=0;
+            }
+        }
+        return;
+    }
     int nextController=2;
     if(independent_seat())for(int i=0;i<out->size[0]+out->size[1];i++)
         if(out->owner[i]<0){
@@ -1619,6 +1755,68 @@ static void custom_tick(void) {
     custom_assets_tick();
 }
 #include "tag_net_checkpoint_wire.h"
+
+/* Only poll on generation of new local inputs. Replay/rollback uses
+   the recorded pad bytes and never needs the host's console settings. */
+static int previewClose[TN_PLAYERS];
+void TagNet_FfaClose(int slot,int nearTarget){
+    if((unsigned)slot<TN_PLAYERS)previewClose[slot]=nearTarget;
+}
+static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed){
+    static unsigned nextPoll,mask=3,meleeOnly;
+    static unsigned char levels[10]={1,1,1,1,1,1,1,1,1,1};
+    const char *path=getenv("BT3_FFA_BOTS");
+    if(!path || !TagNet_PersistentFfa())return;
+    if(at>=nextPoll){
+        FILE *fp=fopen(path,"rb");
+        nextPoll=at+15;
+        if(fp){
+            unsigned char b[14],next[10];
+            size_t n=fread(b,1,sizeof b,fp);
+            if((n==3 || n==13) && b[1]<4 && (b[2]&127)<=3){
+                int valid=1;
+                for(int i=0;i<10;i++){
+                    next[i]=n==3?(b[2]&127):b[3+i];
+                    if(next[i]>3)valid=0;
+                }
+                if(valid){
+                    meleeOnly=b[2]&128;
+                    unsigned requested=b[0]+256u*b[1];
+                    if(requested!=mask || memcmp(levels,next,10))
+                        fprintf(stderr,"FFA bot controls mask=%u difficulty=%u at=%u\n",requested,b[2]&127,at);
+                    mask=requested;memcpy(levels,next,10);
+                }
+            }
+            fclose(fp);
+        }
+    }
+    memcpy(pad,idle,6);
+    /* Only generated NPC pads carry the vacancy marker. Relay owners
+       supply six control bytes and cannot send it. Store it in the input
+       history so replay and rollback see the same field membership. */
+    pad[16]=pad[17]=0;
+    if(!(mask&(1u<<slot))){pad[16]=0xfa;pad[17]=0xce;return;}
+    unsigned level=levels[slot];
+    if(level==3)return; /* idle opponent remains present */
+    /* Preserve the two original producers' cadence on normal. */
+    unsigned period=level==0?270:level==1?180:135;
+    unsigned step=(elapsed+(slot%2)*90+(slot/2)*37)%period;
+    if(step>=8 && step<32)pad[4]=slot%2?224:32;
+    int close=meleeOnly || (level==2 && previewClose[slot]);
+    if(step>=40 && step<46)pad[1]&=close?~0x80:~0x10;
+    if(step>=100 && step<106)pad[1]&=(level==2 && !close)?~0x10:~0x80;
+    if(step==40 && !close)fprintf(stderr,"FFA bot shot slot=%d at=%u\n",slot,at);
+}
+int TagNet_FfaVacant(int slot){
+    unsigned char pad[PAD];
+    if(!TagNet_PersistentFfa() || (unsigned)slot>=TN_PLAYERS)return 0;
+    TagNet_Input(slot,pad);
+    return pad[16]==0xfa && pad[17]==0xce;
+}
+void TagNet_FfaFieldReport(unsigned mask){
+    static unsigned last=~0u;
+    if(mask!=last){fprintf(stderr,"FFA vacant actors mask=%u frame=%u\n",mask,frame);last=mask;}
+}
 static void checkpoint_periodic_refused(unsigned unchanged){
  CheckpointGeneration *g=checkpointLatest;
  /* The standalone emitter inspection cannot represent all combined impact
@@ -1667,7 +1865,7 @@ static void advance_admission(void) {
     if(!host || phase!=4 || !ffaCold || !ffaX.enabled || !independent_seat() ||
        ffaWatch || ffaX.worker)return;
     if(TagNet_DualSeat()){
-        if(free_relay()==relay_count())return;
+        if(free_relay()==relay_count() && !preview_viewer(1))return;
         /* Finish the scheduled load before using the one transfer buffer again. */
         if(ffaX.state==FX_DONE && ffaSwapFrame && ffaLastHostBind>=ffaSwapFrame &&
            relay_owner(ffaX.from)>=0)ffa_discard();
@@ -1676,7 +1874,8 @@ static void advance_admission(void) {
     for(i=0;i<PEERS;i++){
         Peer *q=&peers[i];
         if(!q->bootstrap || q->fd==TN_BAD)continue;
-        if(TagNet_DualSeat() && relay_owner(q)>=0)continue;
+        if(q->watchOnly==2 || (TagNet_DualSeat() && relay_owner(q)>=0))continue;
+        if(free_relay()==relay_count() && !q->watchOnly)continue;
         if(!q->admissionOrder){busy=1;continue;}
         if(!first || q->admissionOrder<first->admissionOrder)first=q;
     }
@@ -1695,6 +1894,11 @@ static void advance_admission(void) {
     if(ffaNext.order && !SDL_GetAtomicInt(&ffaNext.done))return;
     if(first && !first->gone){
         fprintf(stderr,"FFA queue promote order=%llu frame=%u\n",(unsigned long long)first->admissionOrder,frame);
+        if(first->watchOnly){
+            /* Send only the already-verified roster. Never allocate a seat,
+               cache a new selection, or accept an upload from this client. */
+            ffaX.from=first;ffaX.historySending=1;ffaX.state=FX_DONE;
+        }
         if(first->preloading){
             first->admissionOrder=0;first->preloading=0;
             if(first->queuedBytes)ffa_xfer_packet(first,TN_FFA_RECIPE,first->queuedOffer,first->queuedBytes);
@@ -1721,6 +1925,7 @@ static void handle(Peer *p,int type,const unsigned char *data,unsigned n) {
         if(n==4 && get32(data)==roundId)p->loaded=1;
         return;
     }
+    if(host && p->watchOnly && (type==TN_FFA_RECIPE || type==TN_FFA_FULL || type==TN_SEAT_PAD))return;
     if(host && p->admissionOrder && p->preloading && type==TN_CHECKPOINT_REQUEST){
         if(p->loaded && n==4 && get32(data)==roundId)p->queuedRequest=1;
         return;
@@ -1759,6 +1964,7 @@ static void handle(Peer *p,int type,const unsigned char *data,unsigned n) {
            !get32(data) || get32(data+4)!=input_mask() || config.party){failed("Invalid checkpoint observer bootstrap.");return;}
         checkpointObserver=1;roundId=get32(data);return;
     }
+    if(type==TN_FFA_BOARD){ffa_receive_score(p,data,n);return;}
     if(type>=TN_FFA_RECIPE && type<=TN_FFA_ROSTER){ffa_xfer_packet(p,type,data,n);return;}
     if(type==TN_FFA_CHECK || type==TN_FFA_ACK){ffa_confirm(p,type,data,n);return;}
     if(type==TN_SEAT_PAD || type==TN_SEAT_OFFER){seat_packet(p,type,data,n);return;}
@@ -1800,8 +2006,13 @@ static void handle(Peer *p,int type,const unsigned char *data,unsigned n) {
         if(mismatch){send_packet(p,TN_REJECT,mismatch,(unsigned)strlen(mismatch)+1);return;}
         if(host) {
             int r=(int)get32(data+20);
-            if(r==3) {
+            if(r==3 || (r==4 && TagNet_PersistentFfa())) {
                 unsigned char b[12];
+                if(r==4 && preview_viewer(1)){
+                    const char *why="Spectator slot already occupied.";
+                    send_packet(p,TN_REJECT,why,(unsigned)strlen(why)+1);return;
+                }
+                p->watchOnly=r==4;
                 if(!checkpoint_wire_enabled() || !getenv("BT3_CHECKPOINT_OBSERVER_HOST") || phase!=4 || config.party ||
                    customCatalog.count || spectators()>=TN_SPECTATORS) {
                     const char *why="Experimental checkpoint observer is unavailable.";
@@ -2125,7 +2336,7 @@ static void begin_socket(int r,const char *address,int port) {
         i=connect(fd,(struct sockaddr *)&addr,sizeof(addr));
         if(i && !blocked()){closesocket(fd);phase=1;say("Could not connect to the host.");return;}
         peers[0].fd=fd;peers[0].last=SDL_GetTicks();peers[0].connecting=i!=0;
-        {unsigned char h[40];put32(h,MAGIC);put32(h+4,PROTOCOL);put32(h+8,config.disc);put32(h+12,(unsigned)(identity>>32));put32(h+16,(unsigned)identity);put32(h+20,r==2 && getenv("BT3_CHECKPOINT_OBSERVER") && checkpoint_wire_enabled()?3:r);put32(h+24,(unsigned)(dataIdentity>>32));put32(h+28,(unsigned)dataIdentity);put32(h+32,TagNet_IsParty());put32(h+36,TN_PLATFORM);send_packet(&peers[0],TN_HELLO,h,40);}
+        {unsigned char h[40];put32(h,MAGIC);put32(h+4,PROTOCOL);put32(h+8,config.disc);put32(h+12,(unsigned)(identity>>32));put32(h+16,(unsigned)identity);put32(h+20,r==2 && getenv("BT3_CHECKPOINT_OBSERVER") && checkpoint_wire_enabled()?(viewing_ffa()?4:3):r);put32(h+24,(unsigned)(dataIdentity>>32));put32(h+28,(unsigned)dataIdentity);put32(h+32,TagNet_IsParty());put32(h+36,TN_PLATFORM);send_packet(&peers[0],TN_HELLO,h,40);}
         say("Connecting to the host...");
     }
 }
@@ -2290,6 +2501,15 @@ int TagNet_Room(void) {
         for(i=0;i<10;i++){config.chara[i]=i%2?31:3;config.owner[i]=-1;config.cpuLevel[i]=-1;}
         config.owner[0]=0;
         for(i=0;i<TN_OPTIONS;i++)config.options[i]=Port_TagOption(i);
+        if(TagNet_TestCase()==103 && getenv("BT3_PERSISTENT_FFA") && getenv("BT3_FFA_MAP")){
+            const char *value=getenv("BT3_FFA_MAP");
+            char *end=NULL;
+            long stage=strtol(value,&end,10);
+            if(end!=value && !*end && stage>=0 && stage<PortGame_StageCount() && stage!=35){
+                config.stage=(int)stage;
+                fprintf(stderr,"FFA stage configured=%d\n",config.stage);
+            }
+        }
         if(getenv("BT3_TAG_TEST_SIZE")) {
             int a=3,b=3;sscanf(getenv("BT3_TAG_TEST_SIZE"),"%d,%d",&a,&b);
             if(a>=1&&a<=5&&b>=1&&b<=5){config.size[0]=a;config.size[1]=b;for(i=0;i<10;i++)config.owner[i]=-1;config.owner[0]=0;}
@@ -2386,6 +2606,8 @@ close_menu:
         if(checkingSave){TagNet_TestCheck(offlineSaveHash==TagOnline_SaveFingerprint(),2600);checkingSave=0;}
         return 0;
     }
+    ffaSequence=0;SDL_LockSpinlock(&uiLock);memset(&ffaBoard,0,sizeof(ffaBoard));SDL_UnlockSpinlock(&uiLock);
+    memset(ffaKo,0,sizeof(ffaKo));memset(ffaKills,0,sizeof(ffaKills));memset(ffaDeaths,0,sizeof(ffaDeaths));
     frame=live=checked=sentDigest=0;memset(have,0,sizeof(have));TagNet_Watch(0,0);
     ND_Reset(roundId);
     nextSend=inputDelay+1;
@@ -2535,7 +2757,7 @@ void TagNet_Loaded(void) {
                 fprintf(stderr,"checkpoint observer: PREFETCH PASS rows=%u mask=%u frame=%u; no simulation apply/admission\n",peers[0].feedSeen,input_mask(),frame);
                 checkpoint_observer_probes();
             }
-            if(SDL_GetTicks()-since>90000){failed("Checkpoint observer preload timed out.");break;}
+            if(SDL_GetTicks()-since>(preview_ten()?checkpoint_queue_ms()+15000u:90000u)){failed("Checkpoint observer preload timed out.");break;}
             Gs_HoldFrame();SDL_Delay(2);
         }
         return;
@@ -2721,7 +2943,15 @@ void TagNet_Tick(unsigned blank) {
         int observing=checkpoint_observer_apply();
         if(observing && replayLoaded && frame>replayBase)
             source=replayTail.boundary+(frame-replayBase);
-        if((host || (observing && replayLoaded)) && source==strtoul(getenv("BT3_CHECKPOINT_TRACE_FRAME"),NULL,10)){
+        int traceJoin=getenv("BT3_FFA_TRACE_JOIN") && source>14400 && TagNet_PersistentFfa();
+        int traceDue=traceJoin && observing && replayLoaded && source==replayTail.boundary+28;
+        if(traceJoin && host)for(int i=0;i<PEERS;i++){
+            Peer *p=&peers[i];
+            if(p->bootstrap && p->checkpointTxBound && p->checkpointTxInfo.boundary>14400 &&
+               source>=p->checkpointTxInfo.boundary+28 && source<=p->checkpointTxInfo.boundary+32)
+                traceDue=1;
+        }
+        if(traceDue || ((host || (observing && replayLoaded)) && source==strtoul(getenv("BT3_CHECKPOINT_TRACE_FRAME"),NULL,10))){
             const char *base=getenv("BT3_CHECKPOINT_CONTINUATION_OUT");char file[1024];
             if(base && snprintf(file,sizeof(file),"%s.draw",base)<(int)sizeof(file))ND_CheckpointDump(file);
         }
@@ -2816,11 +3046,15 @@ void TagNet_Tick(unsigned blank) {
         if(host && TagNet_IsPractice() && getenv("BT3_TAG_TEST_KICK") && frame==600)TagNet_Kick(1);
         fill_absent();
         if(host && independent_seat()){
-            int last=1+(int)relay_count();
+            int last=preview_ten()?9:1+(int)relay_count();
             for(int slot=2;slot<=last;slot++)while(have[slot]<=frame+inputDelay){
                 unsigned at=have[slot];
                 memcpy(pad,idle,PAD);pad[6]=(unsigned char)((slot+1)*10);
-                seat_apply(slot,at,pad);
+                int humanLane=slot<2+(int)relay_count();
+                if(humanLane)seat_apply(slot,at,pad);
+                if((!humanLane || !streams[slot-2].owner) && checkpointDirectTick &&
+                   at>checkpointDirectContext.boundary && TagNet_TestCombatPads())
+                    preview_bot(slot,at,pad,(at-checkpointDirectContext.boundary)/2);
                 input_take(slot,at,pad);send_input(slot,at,pad);
                 if(have[slot]<=at){failed("Reserved input failed to advance.");return;}
             }
@@ -2889,6 +3123,7 @@ void TagNet_Tick(unsigned blank) {
                 if(step>=8 && step<32)pad[4]=role?224:32;
                 if(step>=40 && step<46)pad[1]&=~0x10; /* Triangle */
                 if(step>=100 && step<106)pad[1]&=~0x80; /* Square */
+                if(role<2)preview_bot(role,frame+inputDelay,pad,elapsed);
             }
             if(host && role==0 && seat_test() && !independent_seat())seat_apply(0,frame+inputDelay,pad);
             input_take(role,frame+inputDelay,pad);
@@ -2931,6 +3166,7 @@ void TagNet_Tick(unsigned blank) {
             put32(b,t);put32(b+4,(unsigned)(h>>32));put32(b+8,(unsigned)h);put32(b+12,roundId);
             if(host)broadcast(TN_DIGEST,b,16,NULL);else send_packet(&peers[0],TN_DIGEST,b,16);
         }
+        if(host && TagNet_PersistentFfa())for(t=sentDigest;t<checked;t++)ffa_score(t);
         check_digests(checked);sentDigest=checked;
         checkpoint_confirmed_tail();
         if(frame%600==0) {
@@ -2954,6 +3190,7 @@ void TagNet_Tick(unsigned blank) {
         }
         usedStamp[frame%RING]=frame;
     }
+    if(host && TagNet_PersistentFfa())ffaKo[frame%RING].mask=0;
     gPortResim=TagNet_Resim();
 }
 /* Do not free battle resources until every producer confirms the result. */

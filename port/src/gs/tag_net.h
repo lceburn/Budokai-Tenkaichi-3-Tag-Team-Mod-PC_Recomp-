@@ -98,6 +98,11 @@ void TagNet_Finished(void);
 void TagNet_Tick(unsigned blank);
 void TagNet_Input(int player,unsigned char *data);
 void TagNet_Status(TagNetStatus *out);
+typedef struct TagFfaBoard {
+ unsigned count,mine,sequence,killer,victim,kills[TN_PLAYERS],deaths[TN_PLAYERS];
+ unsigned long long when;
+} TagFfaBoard;
+int TagNet_FfaBoard(TagFfaBoard *out);
 void TagNet_Start(int role,const char *address,int port);
 void TagNet_Edit(const TagNetConfig *config);
 /* Saved-local choices are never sent as local numeric character IDs. The

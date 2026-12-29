@@ -1189,7 +1189,37 @@ void BtlTaskList_UpdateRoot(void) {
 
 /* Runs the update callback of every task of a list, in list order, each followed by its child list; a task
    whose dead bit is set is removed instead. The task being updated is gBtlTaskCur. */
+#ifdef PORT
+/* Aura tasks share the simulation RNG. A fresh receiver creates tasks by
+   fighter index, whereas the host created them in charge order. Normalize
+   the live links before traversal without changing task identities. */
+static void FfaOrderAuras(BtlTaskList *list) {
+    extern void *gEftAuraTaskList;
+    extern int TagNet_PersistentFfa(void);
+    BtlTask *ordered[15] = {0}, *p, *prev = NULL;
+    int i;
+    if (list != gEftAuraTaskList || !list->head || !TagNet_PersistentFfa()) return;
+    for (p = list->head; p; p = p->next) {
+        /* EftAuraWork.arg.objId */
+        int id = *(s32 *)((u8 *)p->work + 0x64);
+        if ((u32)id >= 15 || ordered[id]) return;
+        ordered[id] = p;
+    }
+    for (i = 0; i < 15; ++i) if ((p = ordered[i]) != NULL) {
+        if (prev) prev->next = p;
+        else list->head = p;
+        p->prev = prev;
+        prev = p;
+    }
+    list->tail = prev;
+    prev->next = NULL;
+}
+#endif
+
 void BtlTaskList_Update(BtlTaskList *list) {
+#ifdef PORT
+    FfaOrderAuras(list);
+#endif
     BtlTask *task = list->head;
     BtlTask *next;
 

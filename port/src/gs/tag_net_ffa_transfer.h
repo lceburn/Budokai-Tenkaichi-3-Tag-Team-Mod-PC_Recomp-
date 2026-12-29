@@ -8,7 +8,7 @@ typedef struct {
  Uint64 deadline;
 } FfaSend;
 static struct {
- FfaSend sends[RELAY_CAP];
+ FfaSend sends[RELAY_CAP+1];
  unsigned parallel;
  int enabled,state,tx,historySending,receivedFull,sentHistoryFile;
  unsigned historyIndex,historyOffset,historyAt;
@@ -16,7 +16,7 @@ static struct {
  LjPeer historicalPeer;
  unsigned len,offset,distributionFrame,prepareFrame;
  unsigned char recipe[MAX_PACKET-64];
- Peer *from,*to,*member[RELAY_CAP-1];
+ Peer *from,*to,*member[RELAY_CAP];
  unsigned members,abandoned;
  LjPeer peer;
  SDL_Thread *worker;
@@ -34,18 +34,26 @@ static unsigned char ffaReplacementHash[32];
 static int ffaCold;
 /* Bounded chronological selections. Resource IDs are immutable for
    rollback. A returning package with the same digest reuses its ID. */
-enum { FFA_SELECTIONS=8 };
+enum { FFA_SELECTIONS=16 };
 static struct FfaSelection {
  unsigned id,at,len,lane;
  unsigned char *full;
  unsigned char hash[32],wire[MAX_PACKET];
 } ffaHistory[FFA_SELECTIONS];
 static unsigned ffaPreparedId[RELAY_CAP],ffaLastHostBind,ffaLane;
-/* The private test clock is limited to 30 bits. Roster records carry
-   the lane in the high two bits of their scheduled frame. */
-static unsigned ffa_when(unsigned value){return value&0x3fffffffu;}
+/* The private test clock is limited to 29 bits. Roster records carry
+   the lane in the high three bits of their scheduled frame. */
+static unsigned ffa_when(unsigned value){return value&((1u<<FFA_LANE_SHIFT)-1);}
 static unsigned ffaPriorId,ffaPriorAt,ffaRosterSeen,ffaCount;
 static unsigned ffaRootCount,ffaReplacement,ffaSwapFrame;
+/* Session IDs are append-only. Each verified selection (including equipment)
+   keeps its own immutable data for late receivers and rollback. */
+static TlLoadout ffaLoadouts[PORT_WARRIOR_SESSION_MAX];
+void TagNet_FfaLoadout(int id,unsigned address){
+ unsigned index=(unsigned)id-PORT_WARRIOR_SESSION_FIRST;
+ if(index<ffaRootCount && ffaLoadouts[index].chara==id)
+  memcpy((void *)(uintptr_t)address,&ffaLoadouts[index],sizeof(TlLoadout));
+}
 static unsigned ffa_at(uint64_t at,unsigned *scheduled,unsigned lane){
  unsigned i=ffaCount;
  if(ffaLane==lane && ffaSwapFrame && at>=ffaSwapFrame){if(scheduled)*scheduled=ffaSwapFrame;return ffaReplacement;}
@@ -96,7 +104,23 @@ static int ffa_stage_replacement(WntReceive *r){
   if(n!=(int)r->forms)return 0;
   for(i=0;i<first+r->forms;i++)list[i]=ffaRoots[i];
   if(!PortWarriors_Session(list,first+r->forms))return 0;
-  ffaRootCount+=r->forms;id=PORT_WARRIOR_SESSION_FIRST+first;
+  unsigned selected=0;
+  TlLoadout pick={0};
+  /* WarriorNetPack_Install has validated the entire package and trailer. */
+  if(r->size>=44 && !memcmp(r->data,"TTWFFA01",8)){
+   const unsigned char *tail=r->data+r->size-44;
+   selected=get32(tail+4);pick.costume=get32(tail+8);
+   for(i=0;i<8;i++)pick.items[i]=get32(tail+12+4*i);
+  }
+  if(selected>=r->forms)return 0;
+  for(i=0;i<r->forms;i++){
+   pick.chara=PORT_WARRIOR_SESSION_FIRST+first+i;
+   ffaLoadouts[first+i]=pick;
+  }
+  ffaRootCount+=r->forms;id=PORT_WARRIOR_SESSION_FIRST+first+selected;
+  fprintf(stderr,"FFA verified loadout id=%u forms=%u costume=%d items=%d,%d,%d,%d,%d,%d,%d,%d\n",
+          id,r->forms,pick.costume,pick.items[0],pick.items[1],pick.items[2],pick.items[3],
+          pick.items[4],pick.items[5],pick.items[6],pick.items[7]);
  }else fprintf(stderr,"FFA reused verified character=%u\n",id);
  if(ffaReplacement){
   struct FfaSelection *prev=&ffaHistory[ffaCount++];
@@ -111,9 +135,20 @@ static int ffa_stage_replacement(WntReceive *r){
 }
 /* Only pause private intro progression. The native job queue must keep
    updating until the checkpoint occupant has actually been bound. */
+static unsigned ffaDamagePending;
+int TagNet_FfaDamagePending(void){
+ return checkpointObserver && !replayLoaded && !replayError && frame>=100 &&
+        peers[0].checkpointDone==1 && TagNet_PersistentFfa() ? (int)ffaDamagePending : 0;
+}
+void TagNet_FfaDamageReady(int actor){
+ if((unsigned)actor<15 && (TagNet_FfaDamagePending()&(1u<<actor))){
+  ffaDamagePending&=~(1u<<actor);
+  fprintf(stderr,"FFA damaged model prepared actor=%d warmup=%u\n",actor,frame);
+ }
+}
 int TagNet_WaitForCheckpointModel(void){
  if(!ffaCold || !checkpointObserver || !fast_receiver_test() || replayLoaded || replayError)return 0;
- if(peers[0].checkpointDone!=1 || !begun)return 1;
+ if(peers[0].checkpointDone!=1 || !begun || ffaDamagePending)return 1;
  for(unsigned lane=0;lane<relay_count();lane++){
   unsigned wanted=ffa_at(peers[0].checkpointRx.info.boundary,NULL,lane);
   if(wanted && ffaPreparedId[lane]!=wanted)return 1;
@@ -226,8 +261,9 @@ static void ffa_clear_history(void){
 }
 static void ffa_reset(void){
  ffa_clear_history();
- memset(ffaPreparedId,0,sizeof(ffaPreparedId));ffaLane=ffaLastHostBind=0;ffaPriorId=ffaPriorAt=ffaRosterSeen=ffaCount=0;
+ ffaDamagePending=0;memset(ffaPreparedId,0,sizeof(ffaPreparedId));ffaLane=ffaLastHostBind=0;ffaPriorId=ffaPriorAt=ffaRosterSeen=ffaCount=0;
  memset(ffaHistory,0,sizeof(ffaHistory));
+ memset(ffaLoadouts,0,sizeof(ffaLoadouts));
  ffaRootCount=ffaReplacement=ffaSwapFrame=0;
  ffaCold=getenv("BT3_CHECKPOINT_COLD_TEST") && getenv("BT3_CHECKPOINT_SWAP_TEST") &&
          !getenv("BT3_CHECKPOINT_RESERVED_PACKAGE");
@@ -255,8 +291,10 @@ static void ffa_forward_next(Peer *departing){
    for(unsigned i=0;i<relay_count();i++){
     if(streams[i].owner && streams[i].owner!=departing && ffa_member(streams[i].owner)<0){other=streams[i].owner;break;}
    }
+   Peer *viewer=preview_viewer(2);
+   if(!other && viewer && viewer!=departing && ffa_member(viewer)<0)other=viewer;
    if(other){
-    if(ffaX.members>=RELAY_CAP-1){ffaX.state=FX_FAILED;return;}
+    if(ffaX.members>=RELAY_CAP){ffaX.state=FX_FAILED;return;}
     ffaX.member[ffaX.members++]=other;ffaX.to=NULL;ffaX.offset=ffaX.tx=0;ffaX.state=FX_READY;
     return;
    }
@@ -327,6 +365,7 @@ static void ffa_source(void){
  const char *path=getenv("BT3_CHECKPOINT_RECIPE_PATH");FILE *fp;
  if(!ffaX.enabled)return;
  ffaRequired=1;ffaX.state=FX_WAIT;
+ if(viewing_ffa()){ffaX.state=FX_SENT;return;}
  /* A saved library entry may predate recipe support. Only the local
     demo permits a manifest-only offer for an already verified package. */
  if(!path && getenv("BT3_LOCAL_RELAY_DEMO") && getenv("BT3_DEMO_FULL_ONLY") &&
@@ -344,8 +383,8 @@ static void ffa_xfer_packet(Peer *p,int type,const unsigned char *b,unsigned n){
  if(type==TN_FFA_SWAP){
   if(!host && p==peers && n==16 && phase==4 && independent_seat() && ffaReplacement &&
      get32(b)==roundId && get32(b+4)==ffaSerial && get32(b+8)==ffaReplacement &&
-     ffa_when(get32(b+12))>0 && !ffaSwapFrame && (get32(b+12)>>30)<relay_count()){
-   ffaLane=get32(b+12)>>30;ffaSwapFrame=ffa_when(get32(b+12));
+     ffa_when(get32(b+12))>0 && !ffaSwapFrame && (get32(b+12)>>FFA_LANE_SHIFT)<relay_count()){
+   ffaLane=get32(b+12)>>FFA_LANE_SHIFT;ffaSwapFrame=ffa_when(get32(b+12));
    if(TagNet_DualSeat() && checkpointObserver)ffaX.state=FX_DONE;
   }
   return;
@@ -379,13 +418,13 @@ static void ffa_xfer_packet(Peer *p,int type,const unsigned char *b,unsigned n){
     if(!LjWarrior_Verify(old,&ffaX.historicalPeer,now) || !ffa_stage_replacement(h)){
      ffaX.state=FX_FAILED;return;
     }
-    ffaLane=ffaX.historyAt>>30;ffaSwapFrame=ffa_when(ffaX.historyAt);ffaX.historyAt=0;
+    ffaLane=ffaX.historyAt>>FFA_LANE_SHIFT;ffaSwapFrame=ffa_when(ffaX.historyAt);ffaX.historyAt=0;
     fprintf(stderr,"FFA verified history character=%u at=%u bytes=%u\n",ffaReplacement,ffaSwapFrame,h->size);
     LjWarrior_Clear(old);
    }
    return;
   }
-  if(type==TN_FFA_FULL || (n>=48 && (get32(b+44)>>30)>=relay_count())){ffaX.state=FX_FAILED;return;}
+  if(type==TN_FFA_FULL || (n>=48 && (get32(b+44)>>FFA_LANE_SHIFT)>=relay_count())){ffaX.state=FX_FAILED;return;}
   if(n==48){
    if(ffa_when(get32(b+44))<=ffaSwapFrame || !Lj_Begin(&ffaX.historicalPeer,roundId,1,LJ_PLAYER,b+12) ||
       !LjWarrior_Begin(old,&ffaX.historicalPeer,&ffaBudget,1,1,get32(b+4),get32(b+8),b+12,0,0,now)){
@@ -404,7 +443,11 @@ static void ffa_xfer_packet(Peer *p,int type,const unsigned char *b,unsigned n){
       LjWarrior_Recipe(&old,&local,b+48,n-48,now) &&
       LjWarrior_Verify(&old,&local,SDL_GetTicks()) && ffa_stage_replacement(&old.package);
    LjWarrior_Clear(&old);
-   if(ok){ffaLane=get32(b+44)>>30;ffaSwapFrame=ffa_when(get32(b+44));return;}
+   if(ok){ffaLane=get32(b+44)>>FFA_LANE_SHIFT;ffaSwapFrame=ffa_when(get32(b+44));return;}
+  }
+  if(ok && viewing_ffa()){
+   ffaRosterSeen=1;ffaX.state=FX_DONE;
+   fprintf(stderr,"FFA spectator roster verified\n");return;
   }
   if(!ok || ((!ffaReplacement || ffaSwapFrame || memcmp(ffaReplacementHash,r->hash,32)) && !ffa_stage_replacement(r))){
    ffaX.state=FX_FAILED;fprintf(stderr,"FFA history rejected\n");return;
@@ -413,13 +456,13 @@ static void ffa_xfer_packet(Peer *p,int type,const unsigned char *b,unsigned n){
   return;
  }
  /* The incumbent receives a new offer on the same ordered host stream. */
- if(type==TN_FFA_RECIPE && !host && (!checkpointObserver || (TagNet_DualSeat() && relayStart)) && p==peers &&
+ if(type==TN_FFA_RECIPE && !host && (!checkpointObserver || (TagNet_DualSeat() && (relayStart || viewing_ffa()))) && p==peers &&
     ffaX.state==FX_DONE && !ffaX.worker)ffa_discard();
  if(type==TN_FFA_RECIPE && ffaX.state==FX_WAIT &&
     (n>44 || (n==44 && ((!host && ffaCold && p==peers) ||
        (getenv("BT3_LOCAL_RELAY_DEMO") && getenv("BT3_DEMO_FULL_ONLY"))))) &&
     n-44<=sizeof(ffaX.recipe) &&
-    ((host && p->bootstrap) || (!host && p==peers && (!checkpointObserver || (TagNet_DualSeat() && relayStart))))){
+    ((host && p->bootstrap) || (!host && p==peers && (!checkpointObserver || (TagNet_DualSeat() && (relayStart || viewing_ffa())))))){
   if(host && ffaNext.order && b==p->queuedOffer && ffaNext.upload.package.data &&
      n==ffaNext.len && !memcmp(b,ffaNext.offer,n)){
    /* Move the receive including its budget charge. An unfinished upload
@@ -505,7 +548,7 @@ static void ffa_xfer_tick(Peer *p){
    unsigned at=i==ffaCount?ffaSwapFrame:e->at;
    if(!at || !e->len){ffaX.state=FX_FAILED;return;}
    if(!ffaX.historyOffset){
-    put32(e->wire+44,at|((i==ffaCount?ffaLane:e->lane)<<30));
+    put32(e->wire+44,at|((i==ffaCount?ffaLane:e->lane)<<FFA_LANE_SHIFT));
     if(e->full)ffaX.sentHistoryFile=1;
     send_packet(p,TN_FFA_ROSTER,e->wire,e->full?48:e->len);
     if(!e->full){ffaX.historyIndex++;continue;}
@@ -532,7 +575,7 @@ static void ffa_xfer_tick(Peer *p){
   ffaX.state=FX_FULL;send_packet(p,TN_FFA_NEED,b,4);
  }else if(ffaX.state==FX_READY){
   if(host && (ffaX.members ? p!=ffaX.member[ffaX.members-1] : (p->bootstrap || p->role!=1)))return;
-  if(!host && (!checkpointObserver || (TagNet_DualSeat() && relayStart))){
+  if(!host && (!checkpointObserver || (TagNet_DualSeat() && (relayStart || viewing_ffa())))){
    if(p!=ffaX.from)return;
    memcpy(b+4,r->hash,32);ffaX.state=FX_DONE;send_packet(p,TN_FFA_DONE,b,36);return;
   }
@@ -555,10 +598,10 @@ static void ffa_xfer_tick(Peer *p){
   if(ffaX.prepareFrame && getenv("BT3_CHECKPOINT_PARALLEL_FILES")){
    ffaX.sends[0]=(FfaSend){.peer=p,.deadline=now+WNT_TIMEOUT_MS};
    ffaX.parallel=1;
-   for(unsigned i=0;i<relay_count();i++){
-    Peer *other=streams[i].owner;
+   for(unsigned i=0;i<=relay_count();i++){
+    Peer *other=i==relay_count()?preview_viewer(2):streams[i].owner;
     if(!other || other==p || ffa_member(other)>=0)continue;
-    if(ffaX.parallel>=RELAY_CAP){ffaX.state=FX_FAILED;return;}
+    if(ffaX.parallel>=RELAY_CAP+1){ffaX.state=FX_FAILED;return;}
     ffaX.member[ffaX.members++]=other;
     ffaX.sends[ffaX.parallel++]=(FfaSend){.peer=other,.deadline=now+WNT_TIMEOUT_MS};
     fprintf(stderr,"FFA verified full offer frame=%u\n",frame);

@@ -1,7 +1,7 @@
 """Archive-free producer and fresh whole spectator in one private native room.
 No initial snapshot or future state file is supplied to the game.
 """
-import argparse,json,re,subprocess,sys,time,uuid
+import argparse,json,os,re,subprocess,sys,time,uuid
 from pathlib import Path
 from tag_checkpoint_concurrent import read_live
 from tag_checkpoint_observer import archive_published
@@ -212,6 +212,8 @@ def verify_motion(logs,start,end):
  assert len(positions)>5 and 0x44 in attacks,(len(positions),attacks)
  return dict(frames=len(samples),positions=len(positions),attack_states=sorted(attacks))
 
+import functools
+@functools.lru_cache(maxsize=1)
 def contain_local_demo():
  # Keep a single non-inheritable job handle in this coordinator. Windows
  # closes it even if the console is closed without running Python finally.
@@ -237,20 +239,209 @@ def contain_local_demo():
   k.CloseHandle(job)
   raise c.WinError(error)
 
+def preview_scores(line, board):
+ """Display confirmed per-fighter totals. Unattributed deaths grant no kill."""
+ m=re.fullmatch(rb'FFA score frame=(\d+) killer=(-?\d+) victim=(\d+) kills=(\d+) deaths=(\d+)',line.strip())
+ if not m:return
+ frame,killer,victim,kills,deaths=map(int,m.groups())
+ board.setdefault(victim,[0,0])[1]=deaths
+ if killer>=0:
+  board.setdefault(killer,[0,0])[0]=kills
+  print(f'Fighter {killer+1} knocked out Fighter {victim+1}',flush=True)
+ else:print(f'Fighter {victim+1} was knocked out',flush=True)
+ print('Kills / deaths   '+'   '.join(f'Fighter {i+1}  {k}/{d}' for i,(k,d) in sorted(board.items())),flush=True)
+
+class PreviewConsole:
+ """A nonblocking host prompt. Never pass user input to a shell."""
+ def __init__(self,board,controls=None):
+  self.board=board
+  self.seats=set()
+  self.command=None
+  self.controls=controls
+  self.count=2
+  self.melee_only=False
+  self.waiting_since=None
+  self.expiry=0
+  self.last_window=-600
+  self.last_snapshot=0
+  self.fill=False
+  self.level='normal'
+  self.levels={}
+  self.order=[i for i in board if i not in (2,3,4)]+[i for i in (2,3,4) if i in board]
+  self.sync_bots()
+ def sync_bots(self):
+  # Keep the three joinable seats free as long as possible.
+  free=[i for i in self.order if i not in self.seats]
+  wanted=max(0,self.count-(len(self.seats) if self.fill else 0))
+  self.bots=free[:wanted]
+  if self.controls:
+   mask=sum(1<<i for i in self.bots)
+   part=self.controls.with_suffix('.part')
+   levels=('easy','normal','hard','idle')
+   payload=bytes([mask&255,mask>>8,levels.index(self.level) | (128 if self.melee_only else 0)])
+   if self.levels:
+    payload+=bytes(levels.index(self.levels.get(i,self.level)) for i in range(10))
+   part.write_bytes(payload)
+   for attempt in range(5):
+    try:
+     part.replace(self.controls)
+     break
+    except PermissionError:
+     if attempt==4:raise
+     time.sleep(.005)
+ def bot_command(self,cmd):
+  match=re.fullmatch(r'(bots|fill) ([0-9]{1,2})',cmd)
+  if match:
+   if int(match[2])>len(self.board):
+    print('Maximum fighters',len(self.board))
+    return
+   self.count=int(match[2])
+   self.fill=match[1]=='fill'
+  elif cmd in ('addbot','removebot'):
+   self.count=max(0,min(len(self.board)-len(self.seats),len(self.bots)+(1 if cmd=='addbot' else -1)))
+   self.fill=False
+  elif re.fullmatch(r'difficulty (easy|normal|hard|idle)',cmd):
+   self.level=cmd.split()[1]
+   self.levels.clear()
+  elif re.fullmatch(r'difficulty [0-9]{1,2} (easy|normal|hard|idle)',cmd):
+   slot=int(cmd.split()[1])-1
+   if slot not in self.bots:
+    print('Choose an active bot slot.');return
+   self.levels[slot]=cmd.split()[2]
+  elif re.fullmatch(r'removebot [0-9]{1,2}',cmd):
+   slot=int(cmd.split()[1])-1
+   if slot not in self.bots:
+    print('Choose an active bot slot.');return
+   self.order.remove(slot)
+   self.order.append(slot)
+   self.count=len(self.bots)-1
+   self.fill=False
+  elif cmd!='bots':
+   print('Unknown command. Press ~ to see commands.',flush=True)
+   return
+  self.sync_bots()
+  print('Scripted bots',len(self.bots),self.level,'fill target' if self.fill else 'requested bots',self.count,
+        'active slots',', '.join(f'{i+1} ({self.levels.get(i,self.level)})' for i in self.bots) or 'none',flush=True)
+ def tick(self):
+  if self.melee_only and time.monotonic()>=self.expiry:
+   self.melee_only=False
+   self.sync_bots()
+ def event(self,line):
+  # Only delay new scripted projectiles. Existing attacks keep moving and
+  # human relay inputs never pass through the bot generator.
+  if line.startswith((b'FFA queue promote ',b'FFA distribution complete ')):
+   self.waiting_since=int(line.split(b'frame=')[1].split()[0])
+  elif line.startswith(b'checkpoint fresh wire: PUBLISHED '):
+   self.last_snapshot=int(line.split(b'boundary=')[1].split()[0])
+   if self.waiting_since is not None and self.last_snapshot>=self.waiting_since:
+    self.melee_only=False
+    self.waiting_since=None
+    self.sync_bots()
+  # Global-effect eligibility can skip the refusal report completely.
+  # Drive the same bounded assist from frame progress in that case.
+  elif line.startswith((b'checkpoint periodic refusal: PASS frame=',b'tagnet: frame ')) and self.waiting_since is not None:
+   frame=int(line.split(b'frame ')[1].split(b',')[0] if line.startswith(b'tagnet:') else line.split(b'frame=')[1].split()[0])
+   if self.melee_only and frame-self.last_window>=180:
+    self.melee_only=False
+    self.sync_bots()
+   elif frame-self.last_window>=480 and frame-self.last_snapshot>=300 and self.bots:
+    self.last_window=frame
+    self.expiry=time.monotonic()+3
+    self.melee_only=True
+    self.sync_bots()
+    print('Bots switching to melee briefly for a waiting connection.',flush=True)
+  match=re.match(rb'dual (offer|drop) seat=(\d+) ',line)
+  if match:
+   seat=int(match[2])
+   if match[1]==b'offer':
+    self.waiting_since=None
+    self.melee_only=False
+    self.seats.add(seat)
+   else:self.seats.discard(seat)
+   self.sync_bots()
+ def key(self,key):
+  if key in ('~','`','\x1b'):
+   self.command='' if self.command is None and key!='\x1b' else None
+   print('\nServer commands   players | scores | map 1/2 (restarts) | restart | stop\nScripted opponents   bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
+  elif self.command is None:
+   if key.lower()=='q':return 'stop'
+  elif key=='\r':
+   cmd=self.command.strip().lower()
+   self.command=None
+   print()
+   if cmd in ('restart','stop'):return cmd
+   if cmd in ('map 1','map 2'):return ('map',int(cmd[-1]))
+   if cmd=='players':
+    print('Assigned fighter slots:',', '.join(str(s+1) for s in sorted(self.seats)) or 'none',flush=True)
+   elif cmd=='scores':
+    for i,(k,d) in sorted(self.board.items()):print(f'Fighter {i+1}   {k} kills   {d} deaths',flush=True)
+   elif cmd:self.bot_command(cmd)
+  elif key=='\b' and self.command:
+   self.command=self.command[:-1]
+   print('\b \b',end='',flush=True)
+  elif key.isprintable() and len(self.command)<32:
+   self.command+=key
+   print(key,end='',flush=True)
+
+def preview_settings(path):
+ """Copy supported native options only. The runtime writes its own settings file."""
+ limits = {key: (0,1) for key in (
+  'tag_charge_guard_cancel','tag_transform_burst','tag_super_guard_cancel',
+  'tag_super_deflect','tag_keep_nonult_camera','tag_shared_special','tag_lockoff')}
+ limits.update(tag_camera_distance=(70,180),tag_giant_camera=(100,250),
+               tag_target_stick=(0,2),tag_lockoff_button=(0,15),tag_lockoff_hold=(0,1000),
+               tag_free_look_x=(25,300),tag_free_look_y=(25,300))
+ if not path.is_file():return {}
+ values={}
+ for line in path.read_text(encoding='utf-8-sig',errors='replace').splitlines():
+  key,_,raw=line.partition('=')
+  key,raw=key.strip(),raw.strip()
+  if key in limits and re.fullmatch('[0-9]{1,4}',raw):
+   lo,hi=limits[key]
+   if lo<=int(raw)<=hi:values[key]=int(raw)
+ return values
+
+def retryable_join(trace):
+ return ('checkpoint observer: AUTO VERIFY REJECT host state mismatch/stale boundary' in trace
+         and 'AUTO VERIFIED source_frame=' not in trace
+         and 'manual relay: device read seat=' not in trace)
+
+class RejectedJoin(RuntimeError):
+ pass
+
 def run(a):
+ # Retry only an explicit pre-admission proof mismatch. A new native
+ # process gets a separate directory, socket and proof. Never resume
+ # a rejected simulation, or reconnect an active player on disconnect.
+ try:
+  return run_session(argparse.Namespace(**vars(a)))
+ except RejectedJoin:
+  print('Match changed during verification. Retrying once with a new session.',flush=True)
+  time.sleep(1)
+  return run_session(a,retry=True)
+
+def run_session(a,retry=False):
  if a.stress_lag:assert a.manual_seat
  if a.motion_probe:assert a.manual_seat and not a.pad_probe
  if a.pad_probe:assert a.manual_seat
  if a.demo_fighter:assert a.manual_seat
  if a.manual_seat:
   assert a.independent
-  contain_local_demo()
+  if not retry:contain_local_demo()
  assert re.fullmatch(r'[A-Za-z0-9_-]+',a.label) and 1<=a.port<=65535
  root=Path(sys.executable).resolve().parents[1] if getattr(sys,'frozen',False) else Path(__file__).resolve().parents[2]
- out=root/'port/build/tag-online'/a.label;out.mkdir(parents=True,exist_ok=bool(getattr(sys,'frozen',False)))
+ session=root/'port/build/tag-online'/a.label
+ label=a.label+('/retry' if retry else '')
+ out=root/'port/build/tag-online'/label
+ if retry and (session/'stop.request').exists():return
+ out.mkdir(parents=True,exist_ok=bool(getattr(sys,'frozen',False)) and not retry)
  nonce=uuid.uuid4().hex[:16];finish=out/'direct.finish';logpath=out/'runtime.log'
- cmd=[sys.executable,'-u',str(root/'port/tests/tag_online_runtime.py'),'--bt4','--exe',str((root/'port/build/bt3.exe').resolve()),'--data',str(a.data.resolve()),'--players','2','--spectators','1','--size','2,2' if a.fighters==4 else '5,5','--case','103','--frames','18000','--timeout','260','--checkpoint-watch','--checkpoint-watch-apply','--checkpoint-watch-follow','--checkpoint-direct-source','--checkpoint-direct-entry',str(a.entry),'--checkpoint-verify-end',str(a.end),'--finish-file',str(finish),'--label',a.label+'/clients','--port',str(a.port),'--lag','--input','--input-spread']
+ cmd=[sys.executable,'-u',str(root/'port/tests/tag_online_runtime.py'),'--bt4','--exe',str((root/'port/build/bt3.exe').resolve()),'--data',str(a.data.resolve()),'--players','2','--spectators','1','--size','2,2' if a.fighters==4 else '2,3' if a.fighters==5 else '5,5','--case','103','--frames','18000','--timeout','260','--checkpoint-watch','--checkpoint-watch-apply','--checkpoint-watch-follow','--checkpoint-direct-source','--checkpoint-direct-entry',str(a.entry),'--checkpoint-verify-end',str(a.end),'--finish-file',str(finish),'--label',label+'/clients','--port',str(a.port),'--lag','--input','--input-spread']
  flags=['DISC_BUILD_TEST','BOUNDARY_ONLY','WHOLE_LIVE_TEST','WIRE_CLOCK_TEST','DIRECT_PRODUCER_TEST','NATURAL_PRODUCER_TEST','ROSTER','CONTROL_TEST','STAGE_RIGID','AURA_RESTORE','DISC_POOL_TEST','FRAME_AUDIT','BATTLE_PLAN_TEST','WHOLE_APPLY_TEST','COMBINED_IMPACT_RESTORE_TEST','EFFECT_PLAN_TEST','PARTICLE_POOL_TEST','EMITTER_RUNTIME_TEST','EMITTER_LIVE_TEST','AUTO_VERIFY','WHOLE_REFRESH_TEST','STREAM_RECOVERY_TEST']
+ if a.preview_role and (getattr(sys,'frozen',False) or os.environ.get('BT3_FFA_TEST_SETTINGS')):
+  path=root/'settings.txt' if getattr(sys,'frozen',False) else Path(os.environ['BT3_FFA_TEST_SETTINGS'])
+  for key,value in preview_settings(path).items():
+   cmd+=['--setting',f'{key}={value}']
  if getattr(sys,'frozen',False):
   assert a.preview_role
   cmd[1:3]=['--runtime']
@@ -260,7 +451,30 @@ def run(a):
   assert a.manual_seat and not a.preview_server and sys.platform=='win32'
   import msvcrt
   cmd+=['--preview-role',a.preview_role]
-  cmd[cmd.index('--timeout')+1]='780'
+  cmd+=['--env','BT3_PERSISTENT_FFA=1','--env','BT3_CHECKPOINT_PRELOAD_QUEUE=1']
+  if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_KO_PROBE')=='1':
+   cmd+=['--env','BT3_FFA_KO_PROBE=1','--env','BT3_DEMO_FULL_ONLY=1']
+  if a.fighters>=5 and not getattr(sys,'frozen',False):
+   cmd+=['--env','BT3_TAG_HIT_TRACE=1']
+  if a.fighters>=5:
+   cmd+=['--env','BT3_CHECKPOINT_THIRD_SEAT=1']
+   # Preload waiting connections and overlap verified transfer with capture.
+   # All parties still verify the same checkpoint before taking control.
+   for option in ('SHORT_TAIL_TEST','EARLY_UPLOAD','OVERLAP_CAPTURE','PARALLEL_FILES','SWAP_WINDOW'):
+    cmd+=['--env','BT3_CHECKPOINT_'+option+'=1']
+  score_offset=0
+  waiting_announced=False
+  board={i:[0,0] for i in range(a.fighters)}
+  controls=out/'bots.bin' if a.preview_role=='host' else None
+  console=PreviewConsole(board,controls)
+  if controls and getattr(a,'starting_bots',None) is not None:
+   console.count=len(a.starting_bots)
+   console.levels=dict(zip(console.order,a.starting_bots))
+   console.sync_bots()
+  if controls and not getattr(sys,'frozen',False) and os.getenv('BT3_FFA_TEST_FILL')=='1':
+   console.bot_command('fill 10')
+  if controls:cmd+=['--env','BT3_FFA_BOTS='+str(controls),'--env','BT3_FFA_MAP='+str(a.map_id)]
+  if a.preview_role=='host':print('Press ~ in this console for server commands.',flush=True)
   print('Starting '+a.preview_role+' on this PC. Press Q in this console to stop.',flush=True)
  if a.preview_server:
   assert a.manual_seat and sys.platform=='win32'
@@ -318,16 +532,32 @@ def run(a):
    if a.motion_probe:cmd+=['--env','BT3_CHECKPOINT_MOTION_PROBE=1']
    if a.pad_probe:
     buttons=','.join(f'{t}:triangle' for t in range(120,6000,120))
+    if a.preview_role and a.fighters>=5 and not getattr(sys,'frozen',False):
+     # Leave the join period lightly loaded, then alternate charge and fire.
+     events=[(t,'triangle') for t in range(180,1800,240)]
+     for start in range(1800,13000,800):
+      events.extend((start+i,'l2') for i in range(0,48,4))
+      events.extend([(start+36,'triangle'),(start+320,'triangle'),(start+480,'triangle')])
+     if os.environ.get('BT3_FFA_MIXED_INPUT')=='1':
+      buttons=','.join(f'{t}:{key}' for t,key in sorted(events))
+     else:
+      buttons=','.join(f'{t}:triangle' for t in range(180,int(os.environ.get('BT3_FFA_VOLLEY_END','6300')),24))
     cmd+=['--client-env','watch0:BT3_PAD='+buttons]
    cmd+=['--env','BT3_LOCAL_RELAY_DEMO=1','--gpu-client','watch0','--env','BT3_CHECKPOINT_PAD_AUDIT=1','--env','BT3_CHECKPOINT_DUAL_SEAT=1']
   else:cmd+=['--client-env','watch0:BT3_CHECKPOINT_SEAT_SCRIPT=1']
+ if a.preview_role and not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_TRACE_JOIN')=='1':
+  cmd+=['--env','BT3_FFA_TRACE_JOIN=1','--env','BT3_NET_DIAG=1','--env','BT3_CHECKPOINT_TRACE_FRAME=4294967295']
  if a.combat:cmd+=['--env','BT3_CHECKPOINT_COMBAT_INPUT=1']
  for flag in flags:cmd+=['--env','BT3_CHECKPOINT_'+flag+'=1']
- for k,v in {'BT3_CHECKPOINT_STAGE_OBJECTS':'1','BT3_CHECKPOINT_HISTORY_FRAMES':'0','BT3_CHECKPOINT_CONTINUE_UNTIL':str(a.end),'BT3_WARRIOR_MODELS':'1' if a.reserved or a.cold else '0','BT3_MODS':str(root/'port/build/checkpoint-probe/no-camera-mods'),'BT3_MODS_SETTINGS':''}.items():cmd+=['--env',k+'='+v]
+ # A backfilled transfer can still be replaying at the old fixed
+ # diagnostic endpoint. Keep measuring live proofs every 30 ticks and
+ # leave the lead limit intact, but allow time to drain older input.
+ audit_end=4800 if a.preview_role and a.fighters==10 else a.end
+ for k,v in {'BT3_CHECKPOINT_STAGE_OBJECTS':'1','BT3_CHECKPOINT_HISTORY_FRAMES':'0','BT3_CHECKPOINT_CONTINUE_UNTIL':str(audit_end),'BT3_WARRIOR_MODELS':'1' if a.reserved or a.cold else '0','BT3_MODS':str(root/'port/build/checkpoint-probe/no-camera-mods'),'BT3_MODS_SETTINGS':''}.items():cmd+=['--env',k+'='+v]
  for role in ('host','guest','watch0'):
   settings={'BT3_CHECKPOINT_CONTINUATION_OUT':str(out/(role+'.tail')),'BT3_CHECKPOINT_EFFECT_AUDIT':str(out/(role+'.effects.jsonl'))}
   if role in ('host','guest'):settings['BT3_PACED']='1'
-  if role=='host':settings.update(BT3_CHECKPOINT_OBSERVER_HOST='1',BT3_CHECKPOINT_WIRE_SEND='1',BT3_CHECKPOINT_FEED_SEND='1',BT3_CHECKPOINT_FRESH_TAIL='1',BT3_CHECKPOINT_FRESH_PUBLISH='1',BT3_CHECKPOINT_WHOLE_OUT=str(out/'fresh-host.boundary'),BT3_CHECKPOINT_PERIODIC_CAPTURE_TEST='1',BT3_CHECKPOINT_PERIODIC_INTERVAL='256' if a.rapid_capture else '300' if a.recent else '512',BT3_CHECKPOINT_PERIODIC_LIMIT='4',BT3_CHECKPOINT_LIVE_OUT=str(out/'source.live'),BT3_CHECKPOINT_RUN_NONCE=nonce)
+  if role=='host':settings.update(BT3_CHECKPOINT_OBSERVER_HOST='1',BT3_CHECKPOINT_WIRE_SEND='1',BT3_CHECKPOINT_FEED_SEND='1',BT3_CHECKPOINT_FRESH_TAIL='1',BT3_CHECKPOINT_FRESH_PUBLISH='1',BT3_CHECKPOINT_WHOLE_OUT=str(out/'fresh-host.boundary'),BT3_CHECKPOINT_PERIODIC_CAPTURE_TEST='1',BT3_CHECKPOINT_PERIODIC_INTERVAL='256' if a.rapid_capture or (a.preview_role and a.fighters>=5) else '300' if a.recent else '512',BT3_CHECKPOINT_PERIODIC_LIMIT='4',BT3_CHECKPOINT_LIVE_OUT=str(out/'source.live'),BT3_CHECKPOINT_RUN_NONCE=nonce)
   if role=='watch0':settings.update(BT3_CHECKPOINT_OBSERVER='1',BT3_CHECKPOINT_OBSERVER_APPLY='1',BT3_CHECKPOINT_OBSERVER_FOLLOW='1',BT3_CHECKPOINT_APPLY_FEED='1',BT3_CHECKPOINT_WIRE_RECEIVE=str(out/'received'),BT3_CHECKPOINT_FEED_RECEIVE=str(out/'received.feed'),BT3_CHECKPOINT_FEED_COUNT='1024',BT3_CHECKPOINT_FEED_DELAY_FRAMES='0',BT3_CHECKPOINT_WHOLE_FRESH_IN='@tcp',BT3_CHECKPOINT_LATER_RESTORE='1',BT3_CHECKPOINT_SELF_PREPARE_TEST='1',BT3_CHECKPOINT_MINIMAL_SCENE_TEST='1',BT3_CHECKPOINT_OBSERVER_RELEASE=str(out/'unused.release'))
   for k,v in settings.items():cmd+=['--client-env',role+':'+k+'='+v]
  if a.fast_prepare and a.cold:
@@ -503,7 +733,10 @@ def run(a):
     cmd+=['--client-env',role+':BT3_CHECKPOINT_'+key+'='+str(path)]
    if role!='watch0':
     cmd+=['--client-env',role+':BT3_CHECKPOINT_FAST_PREPARE_TEST=1','--client-env',role+':BT3_CHECKPOINT_LEAN_RECEIVER_TEST=1']
- if a.demo_fighter or (a.preview_role=='host' and getattr(sys,'frozen',False)):
+ if a.spectate:
+  assert a.preview_role=='player' and not a.demo_fighter
+  cmd+=['--client-env','watch0:BT3_FFA_WATCH_ONLY=1']
+ if a.spectate or a.demo_fighter or (a.preview_role=='host' and getattr(sys,'frozen',False)):
   for flag in ('DUAL_CUSTOM','COLD_TEST','SWAP_TEST','BOLT_TEST','LIVE_RECIPE'):
    cmd+=['--env','BT3_CHECKPOINT_'+flag+'=1']
   cmd+=['--env','BT3_WARRIOR_NATIVE_HEAD_TEST=1','--env','BT3_WARRIOR_NATIVE_BODY_TEST=1']
@@ -514,7 +747,7 @@ def run(a):
   recipe='slot' if package=='edited' else package
   if package=='library':
    from tag_demo_library import choose,pack
-   folder=pack(a.library,a.fighter_index,out) if a.library else choose(out)
+   folder=pack(a.library,a.fighter_index,out,loadout=getattr(a,'loadout',None)) if a.library else choose(out)
    if folder is None:return
    package=recipe='selected'
   for key,file in [('WARRIOR_FILE',package+'.wnp'),('RECIPE_PATH',recipe+'.wnr')]:
@@ -532,19 +765,50 @@ def run(a):
   try:
    startup_deadline=time.monotonic()+(650 if a.preview_role else 60)
    deadline=time.monotonic()+700;last=None;report=None;compared=False;announced=False
-   while time.monotonic()<deadline:
+   while a.preview_role or time.monotonic()<deadline:
     if a.preview_role:
+     if (session/"stop.request").is_file():return
      if proc.poll() is not None:
       if a.preview_role=='player' and proc.returncode==0 and announced:return
+      if a.preview_role=='player' and not announced and not retry:
+       failed_log=out/'clients/bt4-watch0.log'
+       trace=failed_log.read_text(errors='replace') if failed_log.is_file() else ''
+       if retryable_join(trace):
+        raise RejectedJoin(str(logpath))
       raise RuntimeError('Preview stopped. Check '+str(logpath))
-     if sys.stdin.isatty() and msvcrt.kbhit() and msvcrt.getwch().lower()=='q':return
      server=a.preview_role=='host'
+     while sys.stdin.isatty() and msvcrt.kbhit():
+      key=msvcrt.getwch()
+      if key in ('\0','\xe0'):
+       msvcrt.getwch()
+       continue
+      if not server:
+       if key.lower()=='q':return
+       continue
+      action=console.key(key)
+      if action:return action
      path=out/'clients'/('bt4-host.log' if server else 'bt4-watch0.log')
-     marker='checkpoint fresh wire: PUBLISHED serial=' if server else 'manual relay: device read seat='
-     if not announced and path.exists() and marker in path.read_text(errors='replace'):
+     if server:console.tick()
+     if server and path.exists():
+      with path.open('rb') as events:
+       events.seek(score_offset)
+       for line in events:
+        if not line.endswith(b'\n'):break
+        score_offset+=len(line)
+        if line.startswith(b'FFA score '):preview_scores(line,board)
+        elif line.startswith((b'FFA queue promote ',b'FFA distribution complete ',b'checkpoint fresh wire: PUBLISHED ',b'checkpoint periodic refusal: PASS frame=',b'tagnet: frame ')):
+         console.event(line)
+        elif line.startswith((b'dual offer ',b'dual drop ')):
+         console.event(line)
+         print(line.decode('ascii',errors='replace').strip(),flush=True)
+     marker='checkpoint fresh wire: PUBLISHED serial=' if server else 'checkpoint observer: AUTO VERIFIED source_frame=' if a.spectate else 'manual relay: device read seat='
+     progress=path.read_text(errors='replace') if not announced and path.exists() else ''
+     if not waiting_announced and 'FFA group waiting' in progress:
+      print('Fighter verified. Waiting for the other starting players (up to 120 simulation seconds for large groups, 60 for smaller ten-fighter groups, 15 otherwise).',flush=True)
+      waiting_announced=True
+     if marker in progress:
       announced=True
-      deadline=time.monotonic()+(90 if server else 95)
-      print('Server ready for 90 seconds. Join now from the player PC.' if server else 'Player seat active. Focus the game window.',flush=True)
+      print(f'Server ready. {8 if a.fighters==10 else 3 if a.fighters==5 else 2} player seats. Press Q to stop.' if server else 'Spectator active. F6 shows standings.' if a.spectate else 'Player seat active. Focus the game window.',flush=True)
      if not announced and time.monotonic()>startup_deadline:raise RuntimeError('Startup timed out. Check '+str(path))
      time.sleep(.15)
      continue
@@ -1128,5 +1392,7 @@ def run(a):
     except subprocess.TimeoutExpired:proc.terminate();proc.wait(timeout=10)
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--library',type=Path);p.add_argument('--fighter-index',type=int,default=0);p.add_argument('--demo-fighter',choices=('slot','simple','edited','library'));p.add_argument('--view-pacing',choices=('baseline','tight'),default='tight');p.add_argument('--stress-lag',action='store_true');p.add_argument('--motion-probe',action='store_true');p.add_argument('--pad-probe',action='store_true');p.add_argument('--manual-seat',action='store_true');p.add_argument('--pad-lead',type=int,choices=range(6,25));p.add_argument("--trace-impact",dest="trace_frame",action="store_const",const=4540);p.add_argument('--warrior',type=Path);p.add_argument('--original',type=Path);p.add_argument('--warm-delay',action='store_true');p.add_argument('--post-swap',action='store_true');p.add_argument('--repeat-at',type=int,choices=(4700,4820,5300),default=5300);p.add_argument('--repeat-seat',action='store_true');p.add_argument('--recent',action='store_true');p.add_argument('--fast-prepare',action='store_true');p.add_argument('--lean',action='store_true');p.add_argument('--adaptive',action='store_true');p.add_argument('--vacate-first',action='store_true');p.add_argument('--reclaim',action='store_true');p.add_argument('--drop-second',action='store_true');p.add_argument('--drop-confirmation',action='store_true');p.add_argument('--drop-recipient',action='store_true');p.add_argument('--unchanged',action='store_true');p.add_argument('--preview-address',default='127.0.0.1');p.add_argument('--preview-role',choices=['host','player']);p.add_argument('--preview-server',action='store_true');p.add_argument('--swap-window',action='store_true');p.add_argument('--drop-parallel',action='store_true');p.add_argument('--parallel-files',action='store_true');p.add_argument('--overlap-capture',action='store_true');p.add_argument('--early-upload',action='store_true');p.add_argument('--drop-upload',action='store_true');p.add_argument('--drop-prebuild',action='store_true');p.add_argument('--rapid-capture',action='store_true');p.add_argument('--short-tail',action='store_true');p.add_argument('--preload-queue',action='store_true');p.add_argument('--concurrent-third',action='store_true');p.add_argument('--third-custom',action='store_true');p.add_argument('--verify-overlap',action='store_true');p.add_argument('--dual-edit',action='store_true');p.add_argument('--dual-custom',type=Path);p.add_argument('--dual-sustain',action='store_true');p.add_argument('--dual',action='store_true');p.add_argument('--overlap',action='store_true');p.add_argument('--fourth',action='store_true');p.add_argument('--third-package',type=Path);p.add_argument('--third',action='store_true');p.add_argument('--cold',action='store_true');p.add_argument('--reserved',action='store_true');p.add_argument('--recipe',type=Path);p.add_argument('--fallback',action='store_true');p.add_argument('--mismatch',type=Path);p.add_argument('--edit-demo-copy',type=Path);p.add_argument('--rejoin',action='store_true');p.add_argument('--independent',action='store_true');p.add_argument('--seat',action='store_true');p.add_argument('--combat',action='store_true');p.add_argument('--data',type=Path,required=True);p.add_argument('--label',required=True);p.add_argument('--fighters',type=int,choices=(4,10),default=4);p.add_argument('--end',type=int,choices=(900,1200,2100,2400,3000,3600,4800),default=1200);p.add_argument('--entry',type=int,choices=(1,3,4,6),default=1);p.add_argument('--port',type=int,default=19201);run(p.parse_args())
+ p=argparse.ArgumentParser();p.add_argument('--library',type=Path);p.add_argument('--loadout',type=int,nargs=9);p.add_argument('--fighter-index',type=int,default=0);p.add_argument('--demo-fighter',choices=('slot','simple','edited','library'));p.add_argument('--view-pacing',choices=('baseline','tight'),default='tight');p.add_argument('--stress-lag',action='store_true');p.add_argument('--motion-probe',action='store_true');p.add_argument('--pad-probe',action='store_true');p.add_argument('--manual-seat',action='store_true');p.add_argument('--pad-lead',type=int,choices=range(6,25));p.add_argument("--trace-impact",dest="trace_frame",action="store_const",const=4540);p.add_argument('--warrior',type=Path);p.add_argument('--original',type=Path);p.add_argument('--warm-delay',action='store_true');p.add_argument('--post-swap',action='store_true');p.add_argument('--repeat-at',type=int,choices=(4700,4820,5300),default=5300);p.add_argument('--repeat-seat',action='store_true');p.add_argument('--recent',action='store_true');p.add_argument('--fast-prepare',action='store_true');p.add_argument('--lean',action='store_true');p.add_argument('--adaptive',action='store_true');p.add_argument('--vacate-first',action='store_true');p.add_argument('--reclaim',action='store_true');p.add_argument('--drop-second',action='store_true');p.add_argument('--drop-confirmation',action='store_true');p.add_argument('--drop-recipient',action='store_true');p.add_argument('--unchanged',action='store_true');p.add_argument('--preview-address',default='127.0.0.1');p.add_argument('--preview-role',choices=['host','player']);p.add_argument('--preview-server',action='store_true');p.add_argument('--swap-window',action='store_true');p.add_argument('--drop-parallel',action='store_true');p.add_argument('--parallel-files',action='store_true');p.add_argument('--overlap-capture',action='store_true');p.add_argument('--early-upload',action='store_true');p.add_argument('--drop-upload',action='store_true');p.add_argument('--drop-prebuild',action='store_true');p.add_argument('--rapid-capture',action='store_true');p.add_argument('--short-tail',action='store_true');p.add_argument('--preload-queue',action='store_true');p.add_argument('--concurrent-third',action='store_true');p.add_argument('--third-custom',action='store_true');p.add_argument('--verify-overlap',action='store_true');p.add_argument('--dual-edit',action='store_true');p.add_argument('--dual-custom',type=Path);p.add_argument('--dual-sustain',action='store_true');p.add_argument('--dual',action='store_true');p.add_argument('--overlap',action='store_true');p.add_argument('--fourth',action='store_true');p.add_argument('--third-package',type=Path);p.add_argument('--third',action='store_true');p.add_argument('--cold',action='store_true');p.add_argument('--reserved',action='store_true');p.add_argument('--recipe',type=Path);p.add_argument('--fallback',action='store_true');p.add_argument('--mismatch',type=Path);p.add_argument('--edit-demo-copy',type=Path);p.add_argument('--rejoin',action='store_true');p.add_argument('--independent',action='store_true');p.add_argument('--seat',action='store_true');p.add_argument('--combat',action='store_true');p.add_argument('--data',type=Path,required=True);p.add_argument('--label',required=True);p.add_argument('--spectate',action='store_true');p.add_argument('--map-id',type=int,choices=(1,2),default=2);p.add_argument('--fighters',type=int,choices=(4,5,10),default=4);p.add_argument('--end',type=int,choices=(900,1200,2100,2400,3000,3600,4800),default=1200);p.add_argument('--entry',type=int,choices=(1,3,4,6),default=1);p.add_argument('--port',type=int,default=19201);p.add_argument('--starting-bots',nargs='*',choices=('idle','easy','normal','hard'));args=p.parse_args()
+ if args.starting_bots is not None and len(args.starting_bots)>args.fighters:p.error('Too many bots')
+ return run(args)
 if __name__=='__main__':main()
