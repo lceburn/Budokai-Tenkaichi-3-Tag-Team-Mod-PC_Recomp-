@@ -38,6 +38,15 @@ extern void Port_RollBack(int),Port_UiNotice(const char *),Port_UiBanner(const c
 extern int Port_TagOption(int);
 extern unsigned long long Port_NetDigest(void);
 extern int gPortResim;
+/* The renderer reads the replay flag asynchronously. Fence only the
+   transition list, never a normal picture or a whole catch-up burst. */
+void TagNet_ReplayPicture(int begin) {
+    extern void Gs_RenderIdle(void);
+    Gs_RenderIdle();
+    if(begin && getenv("BT3_TRACE_REPLAY_PICTURE"))
+        fprintf(stderr,"presentation: suppressed replay-to-live list\n");
+    gPortResim=begin;
+}
 
 enum { PROTOCOL=12, MAGIC=0x544e4554, PAD=18, RING=8192, MAX_PACKET=4096, QUEUE=262144,
        TN_HELLO=1, TN_CONFIG, TN_READY, TN_START, TN_LOADED, TN_GO, TN_INPUT, TN_DIGEST, TN_LEAVE, TN_REJECT, TN_EDIT, TN_FINISHED, TN_ROOM, TN_PING, TN_PEERS, TN_ROLE, TN_NOTICE, TN_PRACTICE_END,
