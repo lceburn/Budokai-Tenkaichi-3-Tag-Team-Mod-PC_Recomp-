@@ -100,6 +100,21 @@ class PreviewTest(unittest.TestCase):
             results=[r for k in '~map 5\r~map 35\r~map 31\r~map 0\r' if (r:=prompt.key(k))]
         self.assertEqual(results,[('map',5),('map',0)])
 
+    def test_bot_roster_command(self):
+        prompt=PreviewConsole({i:[0,0] for i in range(5)})
+        prompt.names={3:'Test',31:'Other'}
+        with contextlib.redirect_stdout(io.StringIO()):
+            actions=[v for k in '~fighter 2 31\r~fighter 0 3\r~fighter 9 3\r~fighter 1 999\r' if (v:=prompt.key(k))]
+        self.assertEqual(actions,[('fighter',1,31)])
+
+    def test_host_settings(self):
+        with tempfile.TemporaryDirectory() as root:
+            p=Path(root)/'settings.txt'
+            p.write_text('game_speed=121\ntag_cinematic_pause=0\n')
+            self.assertEqual(preview_settings(p),dict(game_speed=121,tag_cinematic_pause=0))
+            p.write_text('game_speed=201\ntag_cinematic_pause=3\n')
+            self.assertEqual(preview_settings(p),{})
+
     def test_commands(self):
         board = {0:[0,0], 1:[0,0]}
         prompt = PreviewConsole(board)

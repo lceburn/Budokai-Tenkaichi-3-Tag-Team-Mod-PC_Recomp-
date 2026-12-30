@@ -1,6 +1,7 @@
 /* Local opt-in inspection at the end of Battle_Update, not a join entry point. */
 #ifdef PORT
 #include "battle/btl_scene.h"
+#include "battle/eft_m.h"
 #include "battle/stg_a.h"
 #include "battle/stg_d.h"
 #include "battle/tag_checkpoint_disc_describe.h"
@@ -19,12 +20,19 @@ extern s32 Port_CheckpointBattlePlanEnabled(void),Port_CheckpointBattlePlanBegin
 extern s32 Port_CheckpointBattlePlanFinish(u32);
 extern void Port_CheckpointWholeRelease(void),TagCheckpointWholeProbe(u32,u32,u32);
 extern s32 Port_CheckpointRngInspect(u32,u32,u32,u32),TagTeam_CheckpointControl(TcControl *,s32),TagCheckpointGlowForBattleAudit(u32);
-extern void *gEftAuraPool;extern s32 TagCheckpointDiscBuild_FreshEnd(void);
+extern s32 TagCheckpointDiscBuild_FreshEnd(void);
 void TagCheckpointBoundaryAudit(void){
  u32 roster[15][8],before[624],scene;unsigned actors=0,shots=0,mask=0;int index,audit=0,ancillary=0,unchanged;u8 random[2528];TcControl control;
  BtlTask *active[150];TcDiscQueue queue;TcTaskPool pool;
  extern int Port_CheckpointJoinWindow(void);
+ extern int TagNet_PersistentFfa(void);
  if(!TagCheckpointDiscBuild_FreshEnd())return;
+ /* The portable snapshot does not carry the speed-line lists. A live
+    trail consumes one simulation rand() on every StepTrail. Keep the
+    previous generation until these short-lived effects have drained. */
+ if(TagNet_PersistentFfa() && gEftSpdLine &&
+    (gEftSpdLine->trailCount || gEftSpdLine->streakCount ||
+     gEftSpdLine->trailHead || gEftSpdLine->streakHead))return;
  /* The five-fighter preview creates all five aura tasks during warmup.
     A KO may briefly remove a task. Don't publish that transient roster. */
  extern int TagNet_FfaPostKo(void);

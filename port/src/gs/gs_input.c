@@ -988,9 +988,11 @@ void PortInput_SpectatorSlot(int player,float *axes) {
         }
     }
     window=GsDraw_Window();
-    if(!window || !(SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS))return;
+    extern int TagNet_PreviewFocus(void);
+    if(!window || !TagNet_PreviewFocus() ||
+       (!(SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS) && !getenv("BT3_FFA_PARENT")))return;
     keys=SDL_GetKeyboardState(NULL);
-    if(player==0) {
+    if(player==0 && (SDL_GetWindowFlags(window)&SDL_WINDOW_INPUT_FOCUS)) {
     axes[0]=(float)keys[SDL_SCANCODE_D]-keys[SDL_SCANCODE_A];
     axes[1]=(float)keys[SDL_SCANCODE_W]-keys[SDL_SCANCODE_S];
     axes[2]=(float)keys[SDL_SCANCODE_E]-keys[SDL_SCANCODE_Q];
@@ -1249,7 +1251,7 @@ static void press_age(int socket, unsigned btn) {
     prev[socket] = btn;
 }
 
-int Port_PadRead(int socket, unsigned char *data) {
+static int read_pad(int socket, unsigned char *data, int localMenu) {
     unsigned btn = 0;
     unsigned char rx = 0x80, ry = 0x80, lx = 0x80, ly = 0x80;
     SDL_Gamepad *g;
@@ -1353,7 +1355,7 @@ int Port_PadRead(int socket, unsigned char *data) {
     clash_square(socket, &btn, &lx, &ly);
     press_age(socket, btn);
     btn=PortSpectator_InputButtons(socket,btn);
-    if(PortSpectator_ConsumesPlayer(socket)) {
+    if(!localMenu && PortSpectator_ConsumesPlayer(socket)) {
         btn=PortSpectator_FilterPlayer(socket,btn);rx=ry=lx=ly=0x80;
     }
     memset(data, 0, 18);
@@ -1367,3 +1369,8 @@ int Port_PadRead(int socket, unsigned char *data) {
       } }
     return 18;
 }
+
+int Port_PadRead(int socket,unsigned char *data) { return read_pad(socket,data,0); }
+/* Only the local Start menu needs unfiltered navigation in free camera.
+   Combat samples still use Port_PadRead and remain idle while the menu is up. */
+int Port_FfaMenuPad(unsigned char *data) { return read_pad(0,data,1); }

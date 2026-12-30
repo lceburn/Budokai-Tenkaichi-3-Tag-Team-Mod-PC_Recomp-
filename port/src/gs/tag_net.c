@@ -819,6 +819,12 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
             offset=wcslen(command);
             if(swprintf(command+offset,MAX_PATH+768-offset,L",%d",maps[i+2])<0)return 0;
         }
+        offset=wcslen(command);
+        if(swprintf(command+offset,MAX_PATH+768-offset,L":%lu",GetCurrentProcessId())<0)return 0;
+        for(int i=0;i<10;i++){
+            offset=wcslen(command);
+            if(swprintf(command+offset,MAX_PATH+768-offset,L",%d",maps[130+i])<0)return 0;
+        }
     }
     si.cb=sizeof(si);
     if(!CreateProcessW(path,command,NULL,NULL,FALSE,CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi))return 0;
@@ -862,7 +868,7 @@ void TagNet_ReturnPractice(void) {SDL_LockSpinlock(&uiLock);pendingPractice=1;SD
 int TagNet_PracticeEnding(void) {return TagNet_IsPractice() && practiceEnd && frame>=practiceEnd;}
 void TagNet_PracticeUi(unsigned address) {
     TagPracticeUi ui;memset(&ui,0,sizeof(ui));
-    ui.visible=(TagNet_IsPractice() || TagNet_PersistentFfa()) && !host && practiceMenu;ui.host=host;ui.choice=practiceChoice;ui.role=role;
+    ui.visible=(TagNet_IsPractice() || TagNet_PersistentFfa()) && !host && practiceMenu;ui.host=host || (TagNet_PersistentFfa() && getenv("BT3_FFA_ADMIN_FILE"));ui.choice=practiceChoice;ui.role=role;
     practice_state(&ui.lobby,frame);
     {int i;for(i=0;i<TL_MEMBERS;i++){ui.lobby.members[i].wins=partyRoom.members[i].wins;ui.lobby.members[i].losses=partyRoom.members[i].losses;ui.lobby.members[i].draws=partyRoom.members[i].draws;}}
     memcpy((void *)(uintptr_t)address,&ui,sizeof(ui));
@@ -1242,6 +1248,7 @@ int TagNet_View(void) {
        roster index. Do not also consume combat buttons as camera input. */
     int slot=manual_relay_slot();
     if(slot>=0)return TN_FIGHTERS+slot;
+    if(TagNet_PersistentFfa())return 0; /* Select belongs to PortSpectator. */
     if(TagNet_Observer()) {
         memcpy(pad,idle,PAD);Port_PadRead(0,pad);buttons=(~(pad[0]|pad[1]<<8))&0xffff;
         SDL_LockSpinlock(&uiLock);
@@ -2615,7 +2622,17 @@ int TagNet_Room(void) {
         if(TagNet_TestCase()) {
             for(i=0;i<10;i++)config.owner[i]=-1;
             config.owner[0]=0;/* Player seats are assigned when peers join. */
-            config.options[TAG_OPT_CINEMATIC_PAUSE]=2;
+            if(!getenv("BT3_PERSISTENT_FFA"))config.options[TAG_OPT_CINEMATIC_PAUSE]=2;
+            else {
+                const char *list=getenv("BT3_FFA_BOT_ROSTER");
+                for(i=0;list && *list && i<10;i++){
+                    char *end;long id=strtol(list,&end,10);
+                    if(end==list || (*end && *end!=','))break;
+                    if(id>=0 && id<250 && PortGame_IsOnlineCharacter((int)id))config.chara[i]=(int)id;
+                    list=*end?end+1:end;
+                }
+                fprintf(stderr,"FFA rules speed=%d pause=%d fighters=%d,%d\n",config.speed,config.options[TAG_OPT_CINEMATIC_PAUSE],config.chara[0],config.chara[1]);
+            }
             config.options[TAG_OPT_EXTRA_INTROS]=0;
             if(TagNet_TestCase()==2) {
 
@@ -3096,7 +3113,8 @@ void TagNet_Tick(unsigned blank) {
         }
         if(TagNet_PersistentFfa() && getenv("BT3_FFA_LEAVE_FILE")){
             unsigned char local[PAD];
-            if(Port_PadRead(0,local)){
+            extern int Port_FfaMenuPad(unsigned char *);
+            if(practiceMenu ? Port_FfaMenuPad(local) : Port_PadRead(0,local)){
                 unsigned buttons=(~(local[0]|local[1]<<8))&65535;
                 if(local[5]<64)buttons|=16;
                 if(local[5]>192)buttons|=64;
@@ -3104,10 +3122,16 @@ void TagNet_Tick(unsigned blank) {
                 practiceButtons=buttons;
                 if(edge&8){practiceMenu=!practiceMenu;practiceChoice=0;}
                 else if(practiceMenu){
-                    if(edge&0x50)practiceChoice^=1;
+                    const char *admin=getenv("BT3_FFA_ADMIN_FILE");
+                    int choices=admin?6:2;
+                    if(edge&0x50)practiceChoice=(practiceChoice+((edge&16)?choices-1:1))%choices;
                     if(edge&0x1000)practiceMenu=0;
                     if(edge&0x4000){
-                        if(practiceChoice){
+                        if(admin && practiceChoice>=2){
+                            FILE *f=fopen(admin,"wb");
+                            if(f){fputc('0'+practiceChoice,f);fclose(f);}
+                            practiceMenu=0;
+                        }else if(practiceChoice==1){
                             FILE *quit=fopen(getenv("BT3_FFA_LEAVE_FILE"),"wb");
                             if(quit)fclose(quit);
                         }else practiceMenu=0;

@@ -1378,6 +1378,32 @@ void EftGndDustPuff_Draw(EftZTask *task) {
     Vu0Cur_Pop();
 }
 
+/* Slide/dash emitters retain their particle cadence across moves. A late
+ * joiner can have a different cosmetic history. Keep these draws local
+ * to the emission just as we isolate camera draws from simulation RNG. */
+static void EftGndDust_EmitMotion(EftGndDustEmit *w, EftGndDustArg *arg, s32 dash, s32 chip) {
+#ifdef PORT
+    extern int TagNet_PersistentFfa(void);
+    extern unsigned long long gPortRandNext;
+    extern unsigned gPortVu0R;
+    int isolate = TagNet_PersistentFfa();
+    unsigned long long savedRand = gPortRandNext;
+    unsigned savedVu = gPortVu0R;
+#endif
+    if (dash) {
+        EftGndDust_SpawnPiece(w, arg, 0x10, 1.0f, RANDF() * 3.14159265f);
+    } else {
+        EftGndDust_SpawnPiece(w, arg, 0x30, 1.0f, 0.0f);
+        if (chip) EftGndDust_SpawnChip(w, arg, &w->dir, arg->colA, arg->colB, 5, 10);
+    }
+#ifdef PORT
+    if (isolate) {
+        gPortRandNext = savedRand;
+        gPortVu0R = savedVu;
+    }
+#endif
+}
+
 /* Kind 1 init: binds to the fighter and emits the first particles. */
 void EftGndDustSlide_Init(EftZTask *task, EftGndDustArg *arg) {
     EftGndDustEmit *w = task->work;
@@ -1386,7 +1412,7 @@ void EftGndDustSlide_Init(EftZTask *task, EftGndDustArg *arg) {
     w->arg = *arg;
     List_Init(&w->parts);
     w->free = EftGndDust_GetFreeList(arg->pool);
-    EftGndDust_SpawnPiece(w, arg, 0x30, 1.0f, 0.0f);
+    EftGndDust_EmitMotion(w, arg, 0, 0);
     BtlCharApi_GetPos(arg->chr, &w->pos);
     BtlCharApi_GetDir(arg->chr, &w->dir);
     Vec3_Scale(&w->dir, &w->dir, -1.0f);
@@ -1428,8 +1454,7 @@ void EftGndDustSlide_Update(EftZTask *task) {
         if (w->flags & EFT_GDUST_EMIT) {
             w->tick++;
             if (w->tick % period == 0) {
-                EftGndDust_SpawnPiece(w, &w->arg, 0x30, 1.0f, 0.0f);
-                EftGndDust_SpawnChip(w, &w->arg, &w->dir, w->arg.colA, w->arg.colB, 5, 10);
+                EftGndDust_EmitMotion(w, &w->arg, 0, 1);
             }
         }
         BtlCharApi_GetFrameMove(w->arg.chr, &move);
@@ -1486,7 +1511,7 @@ void EftGndDustDash_Init(EftZTask *task, EftGndDustArg *arg) {
     Vec3_Scale(&w->dir, &w->dir, -1.0f);
     Vec3_Normalize(&w->dir, &w->dir);
     Vec4_Copy(V(&arg->dir), &w->dir);
-    EftGndDust_SpawnPiece(w, arg, 0x10, 1.0f, RANDF() * 3.14159265f);
+    EftGndDust_EmitMotion(w, arg, 1, 0);
 }
 
 /* Kind 2 term: frees the particles and the fighter's slot. */
@@ -1524,7 +1549,7 @@ void EftGndDustDash_Update(EftZTask *task) {
             w->tick++;
             if (w->tick % period == 0) {
                 Vec4_Copy(V(&w->arg.dir), &w->dir);
-                EftGndDust_SpawnPiece(w, &w->arg, 0x10, 1.0f, RANDF() * 3.14159265f);
+                EftGndDust_EmitMotion(w, &w->arg, 1, 0);
             }
         }
         BtlCharApi_GetFrameMove(w->arg.chr, &move);

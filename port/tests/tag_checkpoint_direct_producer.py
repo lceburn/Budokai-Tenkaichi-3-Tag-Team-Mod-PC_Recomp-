@@ -363,7 +363,7 @@ class PreviewConsole:
  def key(self,key):
   if key in ('~','`','\x1b'):
    self.command='' if self.command is None and key!='\x1b' else None
-   print('\nServer commands   players | scores | maps | map ID (restarts) | restart | stop\nBots   bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
+   print('\nServer commands   players | scores | maps | map ID (restarts) | restart | stop\nBots   fighters | fighter BOT# ID (restarts) | bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
   elif self.command is None:
    if key.lower()=='q':return 'stop'
   elif key=='\r':
@@ -371,6 +371,17 @@ class PreviewConsole:
    self.command=None
    print()
    if cmd in ('restart','stop'):return cmd
+   if cmd=='fighters':
+    for i,name in getattr(self,'names',{}).items():print(i,name)
+    return
+   pick=re.fullmatch(r'fighter ([0-9]{1,2}) ([0-9]{1,3})',cmd)
+   if pick:
+    n,id=map(int,pick.groups())
+    if 1<=n<=len(self.order) and id in getattr(self,'names',{}):
+     print('Restarting with bot',n,self.names[id],flush=True)
+     return ('fighter',n-1,id)
+    print('Use a setup bot number and an ID from fighters.')
+    return
    if cmd=='maps':
     print('Available map IDs:',*self.maps,flush=True)
     return
@@ -393,7 +404,7 @@ def preview_settings(path):
  limits = {key: (0,1) for key in (
   'tag_charge_guard_cancel','tag_transform_burst','tag_super_guard_cancel',
   'tag_super_deflect','tag_keep_nonult_camera','tag_shared_special','tag_lockoff')}
- limits.update(tag_camera_distance=(70,180),tag_giant_camera=(100,250),
+ limits.update(game_speed=(50,200),tag_cinematic_pause=(0,2),tag_camera_distance=(70,180),tag_giant_camera=(100,250),
                tag_target_stick=(0,2),tag_lockoff_button=(0,15),tag_lockoff_hold=(0,1000),
                tag_free_look_x=(25,300),tag_free_look_y=(25,300))
  if not path.is_file():return {}
@@ -446,7 +457,10 @@ def run_session(a,retry=False):
  if a.preview_role and (getattr(sys,'frozen',False) or os.environ.get('BT3_FFA_TEST_SETTINGS')):
   path=root/'settings.txt' if getattr(sys,'frozen',False) else Path(os.environ['BT3_FFA_TEST_SETTINGS'])
   for key,value in preview_settings(path).items():
-   cmd+=['--setting',f'{key}={value}']
+   if key=='game_speed':
+    if a.preview_role=='host':cmd+=['--host-speed',str(value),'--guest-speed',str(value)]
+   else:cmd+=['--setting',f'{key}={value}']
+  if a.preview_role=='host':cmd+=['--env','BT3_FFA_HOST_SETTINGS='+str(path)]
  if getattr(sys,'frozen',False):
   assert a.preview_role
   cmd[1:3]=['--runtime']
@@ -461,6 +475,8 @@ def run_session(a,retry=False):
    cmd+=['--client-env','watch0:BT3_FFA_LEAVE_FILE='+str(session/'stop.request')]
    if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_STICK_PROBE'):
     cmd+=['--client-env','watch0:BT3_STICK_TEST=26000,0,0,0,0,0']
+   if os.environ.get('FFA_ADMIN_PATH'):
+    cmd+=['--client-env','watch0:BT3_FFA_ADMIN_FILE='+os.environ['FFA_ADMIN_PATH']]
    if os.environ.get('FFA_PARENT_WINDOW'):
     cmd+=['--client-env','watch0:BT3_FFA_PARENT='+os.environ['FFA_PARENT_WINDOW']]
    if getattr(sys,'frozen',False):
@@ -486,6 +502,14 @@ def run_session(a,retry=False):
   board={i:[0,0] for i in range(a.fighters)}
   controls=out/'bots.bin' if a.preview_role=='host' else None
   console=PreviewConsole(board,controls)
+  if controls:
+   roster=[-1]*a.fighters
+   console.names={int(line.split('\t')[0]):line.partition('\t')[2].strip().replace('\t',' ')
+                  for line in (a.data/'native-roster.tsv').read_text(encoding='utf-8-sig').splitlines()
+                  if line.split('\t')[0].isdigit() and int(line.split('\t')[0])<250}
+   for i,raw in zip(console.order,os.environ.get('FFA_BOT_CHOICES','').split(',')):
+    if raw and int(raw) in console.names:roster[i]=int(raw)
+   cmd+=['--env','BT3_FFA_BOT_ROSTER='+','.join(map(str,roster))]
   if controls and os.environ.get('FFA_STAGE_GRID'):
    console.maps=tuple(map(int,os.environ['FFA_STAGE_GRID'].split(',')))
    if a.map_id not in console.maps:raise ValueError('Unavailable map')
@@ -804,6 +828,15 @@ def run_session(a,retry=False):
         raise RejectedJoin(str(logpath))
       raise RuntimeError('Preview stopped. Check '+str(logpath))
      server=a.preview_role=='host'
+     if server and os.environ.get('FFA_CONTROL_PATH'):
+      request=Path(os.environ['FFA_CONTROL_PATH'])
+      try:
+       data=request.read_bytes()
+       if data:
+        request.unlink()
+        command={b'2':'addbot',b'3':'removebot',b'4':'difficulty idle',b'5':'difficulty normal'}.get(data)
+        if command:console.bot_command(command)
+      except OSError:pass
      while (sys.stdin and sys.stdin.isatty()) and msvcrt.kbhit():
       key=msvcrt.getwch()
       if key in ('\0','\xe0'):

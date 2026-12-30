@@ -567,6 +567,7 @@ static int checkpoint_verify_packet(Peer *p,int type,const unsigned char *data,u
    if(at>=checked || at>=confirmed())result=TC_VERIFY_WAIT;
    else if(at<=UINT32_MAX && checkpointProof[at%RING].epoch==roundId && checkpointProof[at%RING].frame==at && checkpointProof[at%RING].hash==hash)result=TC_VERIFY_ACCEPT;
   }
+  if(result==TC_VERIFY_REJECT)fprintf(stderr,"verification failed source=%llu host=%u first=%llu next=%llu stored=%u comparable=%d resim=%d\n",(unsigned long long)at,frame,(unsigned long long)checkpointHistory.first,(unsigned long long)checkpointHistory.next,checkpointProof[at%RING].frame,checkpointProof[at%RING].hash==hash,resim);
   if(TcVerify_Encode(&c,at,hash,result,reply,sizeof(reply)))send_packet(p,TN_CHECKPOINT_VERIFY,reply,sizeof(reply));
   if(result==TC_VERIFY_ACCEPT && p->watchOnly){
    if(p->watchOnly==1 && p==ffaX.from && !ffaX.historySending){

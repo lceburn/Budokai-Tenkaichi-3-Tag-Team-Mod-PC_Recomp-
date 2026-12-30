@@ -647,16 +647,17 @@ static s32 targetable(s32 i, s32 other) {
         BtlMember_GetActiveGauge(BtlChar_Get(other))->health<=0 && !BtlChar_TestFlag(BtlChar_Get(other),7);
 }
 
+extern int TagLobby_Vacant(int);
 s32 TagTeam_LockedOff(s32 actor) {
     return TagTeam_Active() && (u32)actor<(u32)count &&
-        (unlocked[actor] || TagChallenge_BetweenWaves() || BtlChar_TestFlag(BtlChar_Get(actor),7));
+        (unlocked[actor] || TagLobby_Vacant(TagTeam_Target(actor)) || TagChallenge_BetweenWaves() || BtlChar_TestFlag(BtlChar_Get(actor),7));
 }
 
 /* The combat engine always has a valid target pointer, including in free flight.
  * Only camera locking and the optional enemy panel are disabled. */
 s32 TagTeam_HudTarget(s32 actor) {
     s32 i, enemies=0, mode=Port_TagOption(TAG_OPT_UNLOCKED_HUD);
-    if (TagChallenge_Hidden(TagTeam_Target(actor))) return -1;
+    if (TagChallenge_Hidden(TagTeam_Target(actor)) || TagLobby_Vacant(TagTeam_Target(actor))) return -1;
     if (!TagTeam_LockedOff(actor) || mode==0) return TagTeam_Target(actor);
     for (i=0;i<count;i++) if (TagTeam_IsEnemy(actor,i)&&alive(i)) enemies++;
     return mode==1 && enemies==1 ? TagTeam_Target(actor) : -1;
@@ -969,7 +970,7 @@ void TagTeam_Update(void) {
            before the native sequence consumes that queue hits the wrong foe. */
         if(TagChallenge_BetweenWaves()) {targetHeld[i]=unlockHeld[i]=0;tapLife[i]=0;stickPending[i]=0;continue;}
         if (player>=0 && !targetable(i,targets[i])) {
-            if(unlocked[i] || Port_TagOption(TAG_OPT_TARGET_AFTER_KO))TagTeam_CycleTarget(i);
+            if(TagLobby_Vacant(targets[i]) || unlocked[i] || Port_TagOption(TAG_OPT_TARGET_AFTER_KO))TagTeam_CycleTarget(i);
             else relock(i);
         }
         if (BtlSeq_IsFighting() && player>=0 && alive(i)) {

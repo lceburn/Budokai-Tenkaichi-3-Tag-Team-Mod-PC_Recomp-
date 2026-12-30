@@ -34,6 +34,7 @@ static s32 pendingPick=-1;
 void TagOnlineMenu_Open(void);
 void TagOnlineMenu_Close(void);
 static char serverEntry[64];
+static s32 botFighter[10]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
 static u32 serverIp=0x7f000001,botLevels=0x55555;
 static s32 capacity=5,startingBots=2,serverMap=2;
 extern int TagNet_OpenDedicated(unsigned,unsigned,int,unsigned,unsigned);
@@ -210,7 +211,8 @@ static void launchPreview(s32 role,s32 fighter,TsMember *member) {
         for(k=0;k<8;k++)selected.items[k]=member->items.id[k];
     }
     {
-        s32 maps[130];
+        s32 maps[140];
+        for(k=0;k<10;k++)maps[130+k]=botFighter[k];
         maps[0]=serverMap;maps[1]=dedicated_choices(maps+2);
         result=TagNet_OpenDedicated(serverIp,setup,fighter,(u32)&selected,(u32)maps);
     }
@@ -433,6 +435,12 @@ static void input(void) {
     }
     if((p&PADG_START) && page==ROOM)ready();
     if((p&PADG_SQUARE) && page==ROOM && !bracket.active)remove_slot(focus);
+    if(page==BOT_SETUP && focus>=3 && focus<3+startingBots && (p&(PADG_L1|PADG_R1))) {
+        s32 *id=&botFighter[focus-3],step=(p&PADG_L1)?-1:1;
+        do {*id=Ps_Wrap(*id+step,-1,PortGame_CharacterCount()-1);}
+        while(*id>=0 && (*id>=250 || !PortGame_IsCharacter(*id)));
+        Snd_PlaySe(1,0);return;
+    }
     if(page==ROOM && room.config.party && room.config.mode==TL_TOURNAMENT && !bracket.active && focus>=0 && focus<10 && (p&(PADG_L1|PADG_R1))) {
         TagNetConfig c=room.config;s32 at=(focus/5?c.size[0]:0)+focus%5,j,n=0,t;
         if(focus%5<c.size[focus/5] && can_edit(at)) {
@@ -499,10 +507,12 @@ static void dedicated(void) {
         name(1,serverMap,s,sizeof(s));button(1,184,92,130,34,s,1);
         sprintf(s,"Starting bots   %d",startingBots);button(2,322,92,154,34,s,1);
         for(i=0;i<startingBots;i++){
-            sprintf(s,"Bot %d    %s",i+1,levels[(botLevels>>(2*i))&3]);
+            char fighterName[40]="Default";
+            if(botFighter[i]>=0)name(0,botFighter[i],fighterName,sizeof(fighterName));
+            sprintf(s,"%d  %s  /  %s",i+1,fighterName,levels[(botLevels>>(2*i))&3]);
             button(3+i,36+224*(i%2),138+37*(i/2),216,32,s,1);
         }
-        text(256,330,"Idle bots stay on the field. Empty slots are hidden.",.62f,435,3);
+        text(256,330,"L1 / R1: change bot fighter    Confirm: change difficulty",.62f,435,3);
         button(14,36,357,140,33,"Back",1);button(13,184,357,292,33,"Start server",1);
     }
 }

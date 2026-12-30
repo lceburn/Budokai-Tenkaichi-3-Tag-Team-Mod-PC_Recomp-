@@ -40,6 +40,8 @@ def main():
     print('Dedicated server preview | persistent FFA | up to eight player seats (experimental) | trusted private network only')
     print('Use matching builds. Do not forward ports. Leave the regular game at the lobby while testing.')
     lobby=sys.argv[1:2]==['--lobby']
+    roster=[-1]*10
+    owner=None
     stage=2
     os.environ['FFA_STAGE_GRID']=','.join(map(str,PREVIEW_MAPS))
     if lobby:
@@ -50,7 +52,12 @@ def main():
             if not (0<handle<2**64 and 0<pid<2**32):raise ValueError('Invalid lobby window')
             os.environ['FFA_PARENT_WINDOW']=f'{handle},{pid}'
         if len(sys.argv)==16 and sys.argv[-2]=='--maps' and choice in ('1','3'):
-            stage,maps=map_options(sys.argv.pop())
+            encoded,sep,extra=sys.argv.pop().partition(':')
+            if sep:
+                owner,*roster=map(int,extra.split(','))
+                if owner<=0 or len(roster)!=10 or any(i<-1 or i>=250 for i in roster):
+                    raise ValueError('Invalid starting bot choices')
+            stage,maps=map_options(encoded)
             sys.argv.pop()
             os.environ['FFA_STAGE_GRID']=','.join(map(str,maps))
             print('Available map IDs:',*maps,flush=True)
@@ -90,7 +97,20 @@ def main():
         args+=['--demo-fighter','library','--library',str(data),'--fighter-index',str(index)]
     sessions=root/'port/build/tag-online'
     sessions.mkdir(parents=True,exist_ok=True)
+    # Only the same launcher process joining its own local server may
+    # send menu commands. No commands are accepted from network packets.
+    if role=='host' and owner:
+        path=sessions/f'owner-{owner}.txt'
+        path.with_suffix('.cmd').unlink(missing_ok=True)
+        path.write_text(str(ip))
+        os.environ['FFA_CONTROL_PATH']=str(path.with_suffix('.cmd'))
+    elif role=='player' and lobby and choice=='2' and os.environ.get('FFA_PARENT_WINDOW'):
+        parent=int(os.environ['FFA_PARENT_WINDOW'].split(',')[1])
+        path=sessions/f'owner-{parent}.txt'
+        if path.is_file() and path.read_text()==str(ip):
+            os.environ['FFA_ADMIN_PATH']=str(path.with_suffix('.cmd'))
     while True:
+        if role=='host':os.environ['FFA_BOT_CHOICES']=','.join(map(str,roster))
         with tempfile.TemporaryDirectory(prefix='preview-',dir=sessions,ignore_cleanup_errors=True) as session:
             current=args.copy()
             current.insert(current.index('--label')+1,Path(session).name)
@@ -100,7 +120,11 @@ def main():
             if isinstance(action,tuple) and action[0]=='map':
                 stage=action[1]
                 print('Changing to map',stage,flush=True)
-            elif action!='restart':return
+            elif isinstance(action,tuple) and action[0]=='fighter':
+                roster[action[1]]=action[2]
+            elif action!='restart':
+                if role=='host' and owner:path.unlink(missing_ok=True)
+                return
         print('Restarting server. Players must reconnect.',flush=True)
 
 
@@ -109,5 +133,5 @@ if __name__=='__main__':
         main()
     except Exception as error:
         print('Preview stopped.',error)
-        if sys.stdin and sys.stdin.isatty():input('Press Enter to close.')
+        if not os.environ.get('FFA_PARENT_WINDOW') and '--embed' not in sys.argv and sys.stdin and sys.stdin.isatty():input('Press Enter to close.')
         raise

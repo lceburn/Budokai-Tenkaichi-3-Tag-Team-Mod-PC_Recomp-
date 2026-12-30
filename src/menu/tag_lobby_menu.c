@@ -54,11 +54,12 @@ void TagLobbyMenu_Draw(void) {
     Ps_Rect(0,0,512,448,Ps_Rgba(26,13,44,128),Ps_Rgba(69,35,82,128));
     Ps_Heading(256,18,dedicated?"DEDICATED SERVER":"PRACTICE LOBBY",1.45f,478,128);
     Ps_Text(256,58,dedicated?"The battle continues while this menu is open.":"The practice map keeps running while this menu is open.",.64f,478,3);
-    for(i=0;i<(dedicated?2:3);i++) {
+    static char serverItems[][24]={"Resume","Leave Server","Add bot","Remove bot","All bots idle","All bots normal"};
+    for(i=0;i<(dedicated?(ui.host?6:2):3);i++) {
         float y=90+i*42;u32 a=ui.choice==i?Ps_Rgba(255,235,158,128):Ps_Rgba(181,211,233,120);
         u32 b=ui.choice==i?Ps_Rgba(237,161,43,128):Ps_Rgba(103,120,169,120);
         Ps_Quad(28,y,278,y,22,y+34,272,y+34,a,a,b,b);
-        Ps_Text(150,y+5,dedicated?(i?"Leave Server":"Resume"):guest[i],.77f,231,ui.choice==i?1:0);
+        Ps_Text(150,y+5,dedicated?serverItems[i]:guest[i],.77f,231,ui.choice==i?1:0);
     }
     if(dedicated)return;
     Ps_Text(395,94,"PVP LEADERBOARD",.72f,202,1);

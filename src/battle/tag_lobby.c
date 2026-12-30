@@ -72,6 +72,7 @@ static BtlMgrGauge *gauge(int i) {return (BtlMgrGauge *)BtlMember_GetActiveGauge
 static unsigned ffaVacant;
 static int ffaBoundKey[TL_ACTORS],ffaLoadingKey;
 static int off_field(int i){return (unsigned)i<10 && (ffaVacant&(1u<<i));}
+int TagLobby_Vacant(int i){return off_field(i);}
 int TagLobby_Hidden(int i) {return off_field(i) || (!practice && reloading>=0 && reloading==i) || (practice && ((unsigned)i>=TL_ACTORS || !world.actors[i].enabled || reloading==i || (rejoinReloads&(1u<<i))));}
 int TagLobby_CanContact(int a,int b) {return !off_field(a) && !off_field(b) && (!practice || TlPractice_CanHit(&world,a,b));}
 void TagLobby_Contact(int a,int b) {if(practice)TlPractice_Contact(&world,a,b);}

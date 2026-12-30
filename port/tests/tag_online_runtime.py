@@ -304,6 +304,14 @@ def spawn(name):
         client,setting=item.split(':',1)
         if client==name:
             key,value=setting.split('=',1);assert re.fullmatch(r'[A-Za-z0-9_]+',key);settings+=key+'='+str(int(value))+'\n'
+    if a.preview_role=='host' and e.get('BT3_FFA_HOST_SETTINGS'):
+        source=pathlib.Path(e['BT3_FFA_HOST_SETTINGS'])
+        if source.is_file():
+            fixed={line.partition('=')[0] for line in settings.splitlines()}
+            for line in source.read_text(encoding='utf-8-sig',errors='replace').splitlines():
+                key,_,value=line.partition('=')
+                if key.strip() not in fixed and re.fullmatch('tag_[a-z0-9_]+',key.strip()) and re.fullmatch('-?[0-9]{1,8}',value.strip()):
+                    settings+=key.strip()+'='+value.strip()+'\n'
     if a.preview_role=='player' and name=='watch0' and e.get('BT3_FFA_LOCAL_SETTINGS'):
         original=pathlib.Path(e['BT3_FFA_LOCAL_SETTINGS'])
         if original.is_file():

@@ -42,6 +42,7 @@ extern "C" void TagNet_MenuName(int kind,int id,unsigned output,int size) {
     if(kind==2){auto songs=PortGame_IsBT4()?bt4Songs:MenuTranslation_SongNames();n=id==24?"Random":songs&&id>=0&&id<24?songs[id]:"Music";}
     std::snprintf((char *)(uintptr_t)output,size,"%s",Port_TagText(n?n:"Unknown"));
 }
+extern "C" int TagNet_PersistentFfa(void);
 extern "C" void TagNet_Draw(void) {
     if(!TagNet_Enabled())return;
     if(TagNet_NativeMenu()) {
@@ -57,7 +58,7 @@ extern "C" void TagNet_Draw(void) {
     }
     TagNetStatus s;TagNet_Status(&s);ImGuiIO &io=ImGui::GetIO();
     if(s.phase==4) {
-        if(TagNet_Observer()) {
+        if(TagNet_Observer() && !TagNet_PersistentFfa()) {
             // Camera bindings remain usable with every spectator label hidden.
             int view=s.view,n=s.config.size[0]+s.config.size[1];
             bool free=s.freeCam!=0;
