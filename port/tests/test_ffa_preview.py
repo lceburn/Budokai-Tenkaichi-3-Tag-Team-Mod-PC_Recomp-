@@ -8,6 +8,20 @@ from tag_checkpoint_direct_producer import PreviewConsole, preview_settings, pre
 
 
 class PreviewTest(unittest.TestCase):
+    def test_roster_selection(self):
+        import struct
+        from tag_demo_library import pack
+        with tempfile.TemporaryDirectory() as tmp:
+            for index in (-1,-4):
+                values=[1,12,23,0,0,0,0,0,0]
+                folder=pack(tmp,index,tmp,loadout=values)
+                self.assertEqual((folder/'selected.wnp').read_bytes(),
+                                 struct.pack('>8s10I',b'TTWSTK01',-1-index,*values))
+                self.assertFalse((folder/'selected.wnr').exists())
+            for index,values in [(-251,None),(-4,[4]+[0]*8),(-1,[0]*8),(-1,[0]*8+[351])]:
+                with self.assertRaises(ValueError):
+                    pack(tmp,index,tmp,loadout=values)
+
     def test_selection_payload(self):
         from tag_demo_library import bind_loadout
         import struct

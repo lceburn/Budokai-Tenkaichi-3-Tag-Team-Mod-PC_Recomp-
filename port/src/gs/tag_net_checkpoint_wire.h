@@ -345,6 +345,13 @@ static void seat_send(void){
    if(tick>=10 && tick<60)pad[4]=(offset/240)%2?32:224;
    if(tick>=100 && tick<108)pad[1]&=~128;
   }
+  /* Non-packaged test harness: one R3 edge after seat activation and
+     blast-stock accumulation. Never repeat it on the late player. */
+  if(!scripted && independent_seat() && getenv("BT3_CHECKPOINT_FORM_PROBE")){
+   memcpy(pad,idle,PAD);
+   if(relaySlot==2 && offset>=300 && offset<1000 && getenv("BT3_CHECKPOINT_FORM_CHARGE"))pad[1]&=~1;
+   if(relaySlot==2 && offset>=1320 && offset<1328)pad[0]&=~4;
+  }
   put32(msg,roundId);put32(msg+4,relayTicket);put32(msg+8,relayNext++);
   memcpy(msg+12,pad,6);
   /* Submit an obsolete ticket before the real first pad on the replacement
@@ -437,19 +444,22 @@ static int checkpoint_wire_schemas(const TcTransferInfo *info,const unsigned cha
   int valid=(!getenv("BT3_CHECKPOINT_WIRE_CLOCK_TEST") || info->sourceTick>=31) && getenv("BT3_CHECKPOINT_WHOLE_LIVE_TEST") && info->boundary<=UINT32_MAX-4096 && TcBattlePacket_Inspect(snapshot,info->snapshotBytes,&expected,&plan) && TcTail_Inspect(tail,info->tailBytes,&t,&count);
   if(valid && checkpointObserver && TagNet_PersistentFfa()){
    /* Inspect only validated TCROST08 records. TCFC0003 places the native
-      gauge after 140 actor words. Only use its damage bit, never remote IDs. */
+      gauge after 140 actor words. Validate forms against local resources before loading. */
    const unsigned char *r=plan.part[TC_BP_ROSTER].data;
    unsigned pending=0;
+   const unsigned char *aura=plan.part[TC_BP_AURA].data;
+   if(cw32(r+12)>10 || plan.part[TC_BP_AURA].bytes<64 || memcmp(aura,"TCAU0001",8) || cw32(aura+12)!=cw32(r+12))return 0;
    size_t offset=32;
    for(unsigned i=0;i<cw32(r+12);i++){
     const unsigned char *actor=r+offset;
     if(memcmp(actor+32,"TCFC0003",8))return 0;
     unsigned variant=cw32(actor+32+32+140*4+0x20);
     if(variant>1)return 0;
+    ffaModel[i]=cw32(actor+4);ffaCostume[i]=cw32(actor+8);
     pending|=variant<<i;
     offset+=cw32(actor+24);
    }
-   ffaDamagePending=pending;
+   ffaAuraMask=(int)cw32(aura+56);ffaDamagePending=pending;
   }
   return valid;
  }

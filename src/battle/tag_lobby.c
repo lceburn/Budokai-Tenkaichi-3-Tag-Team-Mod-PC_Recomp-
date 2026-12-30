@@ -70,6 +70,7 @@ const char *TagLobby_Prompt(void) {
 }
 static BtlMgrGauge *gauge(int i) {return (BtlMgrGauge *)BtlMember_GetActiveGauge((BtlMemberChr *)BtlChar_Get(i));}
 static unsigned ffaVacant;
+static int ffaBoundKey[TL_ACTORS],ffaLoadingKey;
 static int off_field(int i){return (unsigned)i<10 && (ffaVacant&(1u<<i));}
 int TagLobby_Hidden(int i) {return off_field(i) || (!practice && reloading>=0 && reloading==i) || (practice && ((unsigned)i>=TL_ACTORS || !world.actors[i].enabled || reloading==i || (rejoinReloads&(1u<<i))));}
 int TagLobby_CanContact(int a,int b) {return !off_field(a) && !off_field(b) && (!practice || TlPractice_CanHit(&world,a,b));}
@@ -86,6 +87,7 @@ int TagLobby_Enemy(int a,int b) {
     return world.actors[a].opponent==b || (world.actors[a].member>0 && world.actors[b].member<0 && world.actors[b].opponent<0);
 }
 void TagLobby_Reset(void) {
+    memset(ffaBoundKey,0,sizeof(ffaBoundKey));ffaLoadingKey=0;ffaVacant=0;
     if(!practice)return;
     TlPractice_Init(&world,&room,40000);positioned=testTicks=0;
 }
@@ -210,7 +212,8 @@ static void server_reload(int next,int actor){
     damaged=(TagNet_FfaDamagePending()>>actor)&1;
     c=BtlChar_Get(actor);
     if(reloading<0){
-        if((!damaged && TagTeam_Side(actor)->startForm.chara==next) || BtlJob_GetFreeCount()!=BTL_JOB_COUNT)return;
+        if((!damaged && ffaBoundKey[actor]==next) || BtlJob_GetFreeCount()!=BTL_JOB_COUNT)return;
+        ffaLoadingKey=next;
         /* Stock-only rooms have no session rows in the original gauge
            table. Rebuild from the common file as in BtlChar initialization
            before any new member can index its session character ID. */
@@ -225,6 +228,8 @@ static void server_reload(int next,int actor){
             int k;replacement.costume=TagTeam_Side(actor)->startForm.costume;
             for(k=0;k<8;k++)replacement.items[k]=TagTeam_Side(actor)->members[0].items.id[k];
         }
+        {extern int TagNet_FfaWarmModel(int,unsigned);
+         if(!TagNet_FfaWarmModel(actor,(u32)&replacement)){editor=-1;return;}}
         load_fighter(damaged);editor=-1;
         BtlObj_Get(BattleSide_GetObjId(actor))->active=0;
     }else if(reloading==actor && BtlJob_GetFreeCount()==BTL_JOB_COUNT){
@@ -233,7 +238,8 @@ static void server_reload(int next,int actor){
         BtlChar_BindObject(c);BtlChar_Reset(c);
         BtlAct_ClearQueue(c);BtlAct_Request(c,0xB);BtlChar_ClearFlag(c,7);
         if(damaged){gauge(actor)->unk20=1;TagNet_FfaDamageReady(actor);}
-        {extern void TagNet_FfaBound(s32,s32);TagNet_FfaBound(c->members[0].chara,c->pad);}
+        {extern void TagNet_FfaBound(s32,s32);ffaBoundKey[actor]=ffaLoadingKey;
+         TagNet_FfaBound(ffaLoadingKey,c->pad);}
         reloading=-1;
         BtlChar_Place(c,&editPosition,&editRotation,BtlStage_FindZoneNear(-1,&editPosition));
         BtlChar_PoseToObj(c,1);BtlAiMgr_ResetSide(actor);
@@ -353,6 +359,18 @@ void TagLobby_AfterUpdate(void) {
         for(a=0;a<TagTeam_Count();a++){
             if(off_field(a))BtlObj_Get(BattleSide_GetObjId(a))->active=0;
             else if(gauge(a)->health<=0)ffa_recover(a);
+            else if(ffaBoundKey[a] && reloading!=a){
+                extern void TagNet_FfaFormReport(int,int,int,int,int);
+                BtlMgrChr *c=BtlChar_Get(a);
+                extern int TagNet_FfaCheckForm(void);
+                if(a==2 && TagNet_FfaCheckForm()){
+                    extern int BtlParam_GetUnkAC(void *),BtlParam_GetSlotId(void *,int),BtlParam_GetSlotCost(void *,int),BtlParam_GetSlotA4(void *,int),BtlStage_HasMoon(void);
+                    extern void TagNet_FfaFormEligibility(int,int,int,int,int,int,int);
+                    int slot=BtlParam_GetUnkAC(c),k=(unsigned)slot<4?slot:0;
+                    TagNet_FfaFormEligibility(slot,BtlParam_GetSlotId(c,k),BtlParam_GetSlotCost(c,k),BtlParam_GetSlotA4(c,k),BtlStage_HasMoon(),gauge(a)->ki,gauge(a)->blast);
+                }
+                TagNet_FfaFormReport(a,ffaBoundKey[a],BtlMember_GetActive((BtlMemberChr *)c)->chara,c->action,gauge(a)->blast);
+            }
         }
         if(TagNet_FfaProbe() && v>=0 && k>=0){
             extern void TagNet_FfaProbeReport(int,int,int,int,int,int);

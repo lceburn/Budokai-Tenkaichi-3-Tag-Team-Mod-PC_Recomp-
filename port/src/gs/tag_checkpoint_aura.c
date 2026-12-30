@@ -214,6 +214,12 @@ int Port_CheckpointAuraForBattleAudit(unsigned manager,unsigned glow,unsigned gl
  if(ok){memcpy(p+a,Port_Ptr(glow),glowBytes);ok=TcBattleAudit_Record(1,p,a+glowBytes);}free(p);return ok;
 }
 
+/* Resolve the validated lightning mask only for a fresh private receiver. */
+int Port_CheckpointWarmBolts(unsigned actors){
+ const unsigned char *p;size_t n,a=TcAura_Bytes(actors),b=boltBytes(actors);
+ if(!b || a<b || !TcBattleAudit_View(1,&p,&n) || n<a || !TcAura_Validate(p,a))return -1;
+ return (int)rd(p+a-b);
+}
 int Port_CheckpointWholeAura(unsigned manager,unsigned glow,unsigned operation){
  TcAuraBinding b;TcGlowBinding gb;const unsigned char *p;size_t n,a,g;unsigned table,i,task;unsigned char *check;int ok;
  if((operation!=0 && operation!=1 && operation!=4) || !TcBattleAudit_View(1,&p,&n) || !manager || !glow)return 0;
@@ -225,7 +231,13 @@ int Port_CheckpointWholeAura(unsigned manager,unsigned glow,unsigned operation){
  memset(&gb,0,sizeof(gb));gb.manager=Port_Ptr(glow);gb.count=rd(gb.manager);gb.partBase=rd(gb.manager+8);gb.parts=Port_Ptr(gb.partBase);
  table=rd(gb.manager+0x6f0);if(!table || gb.count!=b.count)return 0;
  for(i=0;i<gb.count;i++){task=rd((unsigned char *)Port_Ptr(table)+i*4);if(task)gb.work[i]=Port_Ptr(rd((unsigned char *)Port_Ptr(task)+0x38));}
- if(!TcAura_Preflight(&b,p,a) || !TcGlow_Preflight(&gb,p+a+32+86*b.count,TcGlow_Bytes(b.count)))return 0;
+ if(!TcAura_Preflight(&b,p,a)){
+  fprintf(stderr,"checkpoint preflight: aura mismatch mask=%x bolts=%d\n",rd(p+56),boltBytes(b.count)?boltBound(p+a-boltBytes(b.count),b.count):-1);
+  return 0;
+ }
+ if(!TcGlow_Preflight(&gb,p+a+32+86*b.count,TcGlow_Bytes(b.count))){
+  fprintf(stderr,"checkpoint preflight: glow mismatch\n");return 0;
+ }
  if(operation==1 && (!TcAura_Apply(&b,p,a) || !TcGlow_Apply(&gb,p+a+32+86*b.count,TcGlow_Bytes(b.count))))return 0;
  if(operation!=4){
  check=malloc(a+TcGlow_Bytes(b.count));if(!check)return 0;

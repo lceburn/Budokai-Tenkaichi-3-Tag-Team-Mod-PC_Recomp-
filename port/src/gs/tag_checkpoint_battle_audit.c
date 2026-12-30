@@ -46,22 +46,9 @@ int Port_CheckpointBattlePlanFinish(unsigned eligible){
  for(i=0;i<TC_BP_PARTS;i++)if(owned[i])present|=1u<<i;
  ok=eligible && !bad && Port_CheckpointEffectFrame()==stamp.context.tick && TcBattlePlan_Preflight(slices,&stamp,&plan);
  if(ok)ok=TcImpactPool_Decode(plan.effect[2].data,plan.effect[2].bytes,&pool);
- /* A fresh persistent FFA receiver constructs one aura task per fighter.
-    Combat may temporarily remove one on the host. A local round trip can
-    restore such a frame, but TcAura_Preflight correctly rejects it on a
-    new receiver. Leave the last confirmed generation pinned and retry. */
- if(ok && getenv("BT3_PERSISTENT_FFA") && getenv("BT3_CHECKPOINT_WHOLE_OUT")){
-  const unsigned char *aura=plan.part[1].data;
-  unsigned required=(1u<<stamp.context.actors)-1;
-  if(plan.part[1].bytes<64 || memcmp(aura,"TCAU0001",8))ok=0;
-  else{
-   unsigned tasks=aura[56]|((unsigned)aura[57]<<8);
-   if(tasks!=required){
-    fprintf(stderr,"FFA capture deferred frame=%u aura_tasks=%x required=%x\n",stamp.context.tick,tasks,required);
-    ok=0;
-   }
-  }
- }
+ /* An idle or transformed fighter may have no aura. The private receiver
+    removes surplus warmup tasks before preflight. Missing required tasks
+    and mismatched resources still fail TcAura_Preflight. */
  fprintf(stderr,"checkpoint whole battle preflight: %s frame=%u actors=%u sections=%u impacts=%u; same post-update boundary, no native apply or TCP admission\n",
  ok?"PASS":"UNSUPPORTED",stamp.context.tick,stamp.context.actors,present,ok?pool.count:0);
  /* A receiving observer does not publish snapshots. Keep preflight and

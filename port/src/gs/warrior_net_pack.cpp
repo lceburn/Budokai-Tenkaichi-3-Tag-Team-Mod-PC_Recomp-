@@ -117,9 +117,24 @@ std::string folder(int owner,int form){return "p"+std::to_string(owner)+"-f"+std
 }
 extern "C" void WarriorNetPack_Free(void *data){free(data);}
 extern "C" int WarriorNetPack_Check(const void *data,unsigned size) {
+    // A dedicated stock selection references only the matching local roster.
+    // It never passes through custom file installation or form generation.
+    if(size==48 && data && !memcmp(data,"TTWSTK01",8)){
+        if(!std::getenv("BT3_PERSISTENT_FFA"))return 0;
+        Reader r{(const unsigned char*)data,size};
+        unsigned id=r.word(),costume=r.word();
+        if(id>=250 || !PortGame_IsOnlineCharacter((int)id) ||
+           costume>=4 || costume>=(unsigned)PortGame_Costumes((int)id))return 0;
+        for(int i=0;i<8;i++)if(r.word()>350)return 0;
+        return 1;
+    }
     try{return (int)parse(data,size).size();}catch(...){return 0;}
 }
 extern "C" int WarriorNetPack_CheckSelection(const void *data,unsigned size,unsigned form,unsigned costume) {
+    // The single transfer entry uses default form and costume indices.
+    // Its actual native costume is validated inside the hashed selection.
+    if(size==48 && data && !memcmp(data,"TTWSTK01",8))
+        return !form && !costume && WarriorNetPack_Check(data,size)==1;
     if(costume>=4)return 0;
     try {auto forms=parse(data,size);return form<forms.size() &&
         forms[form].resource[PortWarriors_ModelRole(costume,0)].size &&

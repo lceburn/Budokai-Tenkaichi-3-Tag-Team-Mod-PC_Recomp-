@@ -49,8 +49,37 @@ static unsigned ffaRootCount,ffaReplacement,ffaSwapFrame;
 /* Session IDs are append-only. Each verified selection (including equipment)
    keeps its own immutable data for late receivers and rollback. */
 static TlLoadout ffaLoadouts[PORT_WARRIOR_SESSION_MAX];
+/* Nonzero timeline keys, separate from both session and native fighter IDs.
+   Keep the native ID (including zero) intact in the actual battle member. */
+enum { FFA_STOCK_KEY=1024 };
+static TlLoadout ffaStock[FFA_SELECTIONS];
+static unsigned ffaModel[10],ffaCostume[10],ffaPackage[PORT_WARRIOR_SESSION_MAX];
+static int ffaAuraMask=-1;
+int TagNet_FfaWarmAura(void){
+ return checkpointObserver && TagNet_PersistentFfa()?ffaAuraMask:-1;
+}
+/* Resolve only on the private receiver. Keep the original selection key
+   and items so subsequent timeline updates don't reload the base form. */
+int TagNet_FfaWarmModel(int actor,unsigned address){
+ if(!checkpointObserver || replayLoaded || !TagNet_PersistentFfa() || ffaAuraMask<0)return 1;
+ if((unsigned)actor>=10)return 0;
+ TlLoadout *pick=(TlLoadout *)(uintptr_t)address;
+ unsigned id=ffaModel[actor],base=pick->chara,costume=ffaCostume[actor];
+ if(id==base && costume==(unsigned)pick->costume)return 1;
+ if(id>=PORT_WARRIOR_SESSION_FIRST+PORT_WARRIOR_SESSION_MAX || costume>=4 || !PortGame_IsOnlineCharacter(id) || (int)costume>=PortGame_Costumes(id))return 0;
+ if(base>=PORT_WARRIOR_SESSION_FIRST){
+  unsigned a=base-PORT_WARRIOR_SESSION_FIRST,b=id-PORT_WARRIOR_SESSION_FIRST;
+  if(a>=ffaRootCount || b>=ffaRootCount || !ffaPackage[a] || ffaPackage[a]!=ffaPackage[b])return 0;
+ }else if(id>=250)return 0;
+ fprintf(stderr,"FFA warm form actor=%d selected=%u active=%u costume=%u\n",actor,base,id,costume);
+ pick->chara=id;pick->costume=costume;return 1;
+}
 void TagNet_FfaLoadout(int id,unsigned address){
  unsigned index=(unsigned)id-PORT_WARRIOR_SESSION_FIRST;
+ if((unsigned)id-FFA_STOCK_KEY<FFA_SELECTIONS){
+  memcpy((void *)(uintptr_t)address,&ffaStock[id-FFA_STOCK_KEY],sizeof(TlLoadout));
+  return;
+ }
  if(index<ffaRootCount && ffaLoadouts[index].chara==id)
   memcpy((void *)(uintptr_t)address,&ffaLoadouts[index],sizeof(TlLoadout));
 }
@@ -94,6 +123,19 @@ static int ffa_stage_replacement(WntReceive *r){
  for(i=0;i<ffaCount;i++)if(!memcmp(ffaHistory[i].hash,r->hash,32)){
   id=ffaHistory[i].id;break;
  }
+ if(r->size==48 && !memcmp(r->data,"TTWSTK01",8)){
+  if(!ffaCold || r->forms!=1 || WarriorNetPack_Check(r->data,r->size)!=1)return 0;
+  if(!id){
+   unsigned slot=ffaCount+(ffaReplacement!=0);
+   if(slot>=FFA_SELECTIONS)return 0;
+   TlLoadout *pick=&ffaStock[slot];
+   pick->chara=get32(r->data+8);pick->costume=get32(r->data+12);
+   for(i=0;i<8;i++)pick->items[i]=get32(r->data+16+4*i);
+   id=FFA_STOCK_KEY+slot;
+   fprintf(stderr,"FFA stock selection key=%u native=%d costume=%d\n",id,pick->chara,pick->costume);
+  }
+  goto staged;
+ }
  if(!id && first+r->forms>PORT_WARRIOR_SESSION_MAX)return 0;
  if(first){
   if(!PortWarriors_SessionActive() || PortWarriors_Count()!=(int)first)return 0;
@@ -115,13 +157,14 @@ static int ffa_stage_replacement(WntReceive *r){
   if(selected>=r->forms)return 0;
   for(i=0;i<r->forms;i++){
    pick.chara=PORT_WARRIOR_SESSION_FIRST+first+i;
-   ffaLoadouts[first+i]=pick;
+   ffaLoadouts[first+i]=pick;ffaPackage[first+i]=first+1;
   }
   ffaRootCount+=r->forms;id=PORT_WARRIOR_SESSION_FIRST+first+selected;
   fprintf(stderr,"FFA verified loadout id=%u forms=%u costume=%d items=%d,%d,%d,%d,%d,%d,%d,%d\n",
           id,r->forms,pick.costume,pick.items[0],pick.items[1],pick.items[2],pick.items[3],
           pick.items[4],pick.items[5],pick.items[6],pick.items[7]);
  }else fprintf(stderr,"FFA reused verified character=%u\n",id);
+staged:
  if(ffaReplacement){
   struct FfaSelection *prev=&ffaHistory[ffaCount++];
   prev->lane=ffaLane;prev->id=ffaReplacement;prev->at=ffaSwapFrame;
@@ -263,6 +306,7 @@ static void ffa_reset(void){
  ffa_clear_history();
  ffaDamagePending=0;memset(ffaPreparedId,0,sizeof(ffaPreparedId));ffaLane=ffaLastHostBind=0;ffaPriorId=ffaPriorAt=ffaRosterSeen=ffaCount=0;
  memset(ffaHistory,0,sizeof(ffaHistory));
+ ffaAuraMask=-1;memset(ffaStock,0,sizeof(ffaStock));
  memset(ffaLoadouts,0,sizeof(ffaLoadouts));
  ffaRootCount=ffaReplacement=ffaSwapFrame=0;
  ffaCold=getenv("BT3_CHECKPOINT_COLD_TEST") && getenv("BT3_CHECKPOINT_SWAP_TEST") &&

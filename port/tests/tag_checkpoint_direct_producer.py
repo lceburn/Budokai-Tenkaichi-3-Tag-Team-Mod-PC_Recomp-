@@ -452,6 +452,8 @@ def run_session(a,retry=False):
   import msvcrt
   cmd+=['--preview-role',a.preview_role]
   cmd+=['--env','BT3_PERSISTENT_FFA=1','--env','BT3_CHECKPOINT_PRELOAD_QUEUE=1']
+  if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_STOCK_R3_TEST')=='1':
+   cmd+=['--env','BT3_DEMO_FULL_ONLY=1']
   if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_KO_PROBE')=='1':
    cmd+=['--env','BT3_FFA_KO_PROBE=1','--env','BT3_DEMO_FULL_ONLY=1']
   if a.fighters>=5 and not getattr(sys,'frozen',False):
@@ -542,6 +544,11 @@ def run_session(a,retry=False):
       buttons=','.join(f'{t}:{key}' for t,key in sorted(events))
      else:
       buttons=','.join(f'{t}:triangle' for t in range(180,int(os.environ.get('BT3_FFA_VOLLEY_END','6300')),24))
+    if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_STOCK_R3_TEST')=='1':
+     cmd+=['--client-env','watch0:BT3_CHECKPOINT_FORM_PROBE=1']
+     if os.environ.get('BT3_FFA_FORM_CHARGE'):
+      cmd+=['--client-env','watch0:BT3_CHECKPOINT_FORM_CHARGE=1']
+     buttons='0:r3'
     cmd+=['--client-env','watch0:BT3_PAD='+buttons]
    cmd+=['--env','BT3_LOCAL_RELAY_DEMO=1','--gpu-client','watch0','--env','BT3_CHECKPOINT_PAD_AUDIT=1','--env','BT3_CHECKPOINT_DUAL_SEAT=1']
   else:cmd+=['--client-env','watch0:BT3_CHECKPOINT_SEAT_SCRIPT=1']
@@ -552,11 +559,10 @@ def run_session(a,retry=False):
  # A backfilled transfer can still be replaying at the old fixed
  # diagnostic endpoint. Keep measuring live proofs every 30 ticks and
  # leave the lead limit intact, but allow time to drain older input.
- audit_end=4800 if a.preview_role and a.fighters==10 else a.end
+ audit_end=4800 if a.preview_role and a.fighters>=5 else a.end
  for k,v in {'BT3_CHECKPOINT_STAGE_OBJECTS':'1','BT3_CHECKPOINT_HISTORY_FRAMES':'0','BT3_CHECKPOINT_CONTINUE_UNTIL':str(audit_end),'BT3_WARRIOR_MODELS':'1' if a.reserved or a.cold else '0','BT3_MODS':str(root/'port/build/checkpoint-probe/no-camera-mods'),'BT3_MODS_SETTINGS':''}.items():cmd+=['--env',k+'='+v]
  for role in ('host','guest','watch0'):
   settings={'BT3_CHECKPOINT_CONTINUATION_OUT':str(out/(role+'.tail')),'BT3_CHECKPOINT_EFFECT_AUDIT':str(out/(role+'.effects.jsonl'))}
-  if role in ('host','guest'):settings['BT3_PACED']='1'
   if role=='host':settings.update(BT3_CHECKPOINT_OBSERVER_HOST='1',BT3_CHECKPOINT_WIRE_SEND='1',BT3_CHECKPOINT_FEED_SEND='1',BT3_CHECKPOINT_FRESH_TAIL='1',BT3_CHECKPOINT_FRESH_PUBLISH='1',BT3_CHECKPOINT_WHOLE_OUT=str(out/'fresh-host.boundary'),BT3_CHECKPOINT_PERIODIC_CAPTURE_TEST='1',BT3_CHECKPOINT_PERIODIC_INTERVAL='256' if a.rapid_capture or (a.preview_role and a.fighters>=5) else '300' if a.recent else '512',BT3_CHECKPOINT_PERIODIC_LIMIT='4',BT3_CHECKPOINT_LIVE_OUT=str(out/'source.live'),BT3_CHECKPOINT_RUN_NONCE=nonce)
   if role=='watch0':settings.update(BT3_CHECKPOINT_OBSERVER='1',BT3_CHECKPOINT_OBSERVER_APPLY='1',BT3_CHECKPOINT_OBSERVER_FOLLOW='1',BT3_CHECKPOINT_APPLY_FEED='1',BT3_CHECKPOINT_WIRE_RECEIVE=str(out/'received'),BT3_CHECKPOINT_FEED_RECEIVE=str(out/'received.feed'),BT3_CHECKPOINT_FEED_COUNT='1024',BT3_CHECKPOINT_FEED_DELAY_FRAMES='0',BT3_CHECKPOINT_WHOLE_FRESH_IN='@tcp',BT3_CHECKPOINT_LATER_RESTORE='1',BT3_CHECKPOINT_SELF_PREPARE_TEST='1',BT3_CHECKPOINT_MINIMAL_SCENE_TEST='1',BT3_CHECKPOINT_OBSERVER_RELEASE=str(out/'unused.release'))
   for k,v in settings.items():cmd+=['--client-env',role+':'+k+'='+v]

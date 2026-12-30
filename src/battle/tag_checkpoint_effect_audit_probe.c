@@ -112,6 +112,17 @@ int TagCheckpointEffectsAudit(unsigned tick,unsigned phase){
     error=5;if(!Port_CheckpointRngWrite((u32)gRandState,(u32)&gRandIndex,(u32)&gBtlScene->randState,(u32)after) || memcmp(before,after,sizeof(before)))goto fail;
     summary[3]=TagTeam_Count();summary[4]=parents;summary[5]=sprites;summary[6]=layers;summary[7]=emitters;summary[8]=gEftPtcl->used;summary[9]=1;summary[10]=slots;
     error=6;if(!Port_CheckpointEffectAuditWrite((u32)data,rows))goto fail;return 1;
-fail:Port_CheckpointEffectAuditError(tick,phase,error);return 0;
+fail:
+    /* A transformation can temporarily leave the charge/sprite graph
+       outside the audit schema. Never submit a partial effects proof.
+       The live server can wait for the next complete sample. */
+    if(phase==1 && (error==3 || error==4)){
+        extern int TagNet_PersistentFfa(void);
+        if(TagNet_PersistentFfa() && Port_CheckpointRngWrite((u32)gRandState,(u32)&gRandIndex,(u32)&gBtlScene->randState,(u32)after) && !memcmp(before,after,sizeof(before))){
+            Port_CheckpointEffectAuditError(tick,phase,error+100);
+            return 1;
+        }
+    }
+    Port_CheckpointEffectAuditError(tick,phase,error);return 0;
 }
 #endif

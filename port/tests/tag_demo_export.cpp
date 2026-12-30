@@ -9,8 +9,7 @@
 #include <fstream>
 #include "../src/gs/warrior_native_stock.h"
 #include <filesystem>
-static std::string sessionRoot;
-extern "C" const char *Port_FileRoot(void){return sessionRoot.empty()?std::getenv("BT3_DATA"):sessionRoot.c_str();}
+extern "C" const char *Port_FileRoot(void){return std::getenv("BT3_DATA");}
 extern "C" void *Port_LowAlloc(size_t n){return std::malloc(n);}
 extern "C" int MenuLabels_MusicIds(const char *,int *,int){return 0;}
 int main(int argc,char **argv){
@@ -28,25 +27,6 @@ int main(int argc,char **argv){
         return 0;
     }
     int selected=argc==3?std::atoi(argv[1]):0;
-    if(selected<0){
-        // Encode the roster ID as -(id+1) so custom library index zero is unambiguous.
-        auto root=std::filesystem::path(Port_FileRoot());
-        auto dir=std::filesystem::path(argv[2]);
-        std::ifstream sources(root/"warrior-sources"/"index.tsv");
-        std::string line,id=std::to_string(-(selected+1))+"\t",name,err;
-        while(std::getline(sources,line))if(line.rfind(id,0)==0){
-            name=line.substr(id.size(),line.find('\t',id.size())-id.size());break;
-        }
-        if(name.empty() || !std::filesystem::create_directory(dir/"mods"))return 9;
-        WarriorRecipe::Document doc{"name="+name.substr(0,24)+"\ntitle=Z Warrior\nbody="+name+
-            "\nmoves="+name+"\nvoice="+name+"\nstyle="+name+"\n"};
-        if(!doc.valid(err) || !WarriorNativeStock::generate(root,doc,dir/"mods"/"Stock",err)){
-            fprintf(stderr,"Stock fighter unavailable: %s\n",err.c_str());return 10;
-        }
-        std::ofstream(dir/"mods"/"enabled.txt")<<"Stock\n";
-        if(!PortGame_IsBT4() || !PortGame_CharacterName(0))return 11;
-        sessionRoot=dir.string();PortWarriors_Reload();selected=0;
-    }
     int count=PortWarriors_LocalCount();
     if(!count){std::fprintf(stderr,"No usable enabled fighters. %s\n",PortWarriors_Error());return 2;}
     if(argc==1){

@@ -642,8 +642,20 @@ static int checkpoint_tail_input(int player,unsigned char *out){
  }else{if(delta>replayCount){replayError=1;return -1;}memcpy(out,replayPacket+TC_TAIL_HEADER+(size_t)(delta-1)*LH_FRAME_BYTES+(unsigned)player*PAD,PAD);}
  if(inputStamp[player][frame%RING]==frame && memcmp(out,inputs[player][frame%RING],6))replayDifferent++;if(delta>replayMax)replayMax=delta;return 1;
 }
+int TagNet_PersistentFfa(void);
 int TagNet_CheckpointTailFinish(void){
  if(checkpointTailError)return 0;
+ /* Tick 4800 is an offline recording boundary, not a deadline for a
+    persistent receiver. A new checkpoint can land just before this tick.
+    Keep consuming confirmed input. The adaptive proof at the live head
+    is still mandatory for seat_offer and seat_send. */
+ if(TagNet_PersistentFfa() && checkpoint_observer_apply() && checkpoint_observer_follow() &&
+    (adaptive_seat_test() || fast_receiver_test()) && getenv("BT3_CHECKPOINT_AUTO_VERIFY") &&
+    replayLoaded && replayFeed.ready && !replayError && !checkpointProofStatus &&
+    peers[0].feedDone>=0 && peers[0].checkpointDone==1){
+  fprintf(stderr,"FFA audit endpoint deferred pending live proof at frame=%u\n",frame);
+  return 1;
+ }
  if(getenv("BT3_CHECKPOINT_TAIL_IN") || checkpoint_observer_apply()){
   if(!replayLoaded || replayError || !replayMax || (!replayFeed.ready && replayMax>replayCount) || frame<=replayBase || (!replayFeed.ready && frame-replayBase>replayCount) || (getenv("BT3_CHECKPOINT_TAIL_REQUIRE_GAMEPLAY_DIFF") && !replayDifferent) || (replayFinishFrame!=~0u && replayFinishFrame!=frame))return 0;
   if(replayFeed.ready){
@@ -868,7 +880,7 @@ int TagNet_DualSeat(void){
          (!getenv("BT3_CHECKPOINT_SWAP_TEST") &&
         !getenv("BT3_CHECKPOINT_LIVE_RECIPE") && !getenv("BT3_CHECKPOINT_WARRIOR_FILE")));
 }
-int TagNet_PersistentFfa(void);
+
 static unsigned relay_count(void){
     if(config.size[0]==5 && config.size[1]==5 && TagNet_DualSeat() &&
        TagNet_PersistentFfa() && getenv("BT3_CHECKPOINT_THIRD_SEAT"))return 8;
@@ -1812,6 +1824,22 @@ int TagNet_FfaVacant(int slot){
     if(!TagNet_PersistentFfa() || (unsigned)slot>=TN_PLAYERS)return 0;
     TagNet_Input(slot,pad);
     return pad[16]==0xfa && pad[17]==0xce;
+}
+int TagNet_FfaCheckForm(void){
+ return getenv("BT3_CHECKPOINT_FORM_PROBE") && relaySlot==2 && relayStart &&
+        relayNext>=relayStart+1260 && relayNext<relayStart+1263;
+}
+void TagNet_FfaFormEligibility(int slot,int id,int cost,int kind,int moon,int ki,int blast){
+ fprintf(stderr,"FFA R3 slot=%d target=%d cost=%d kind=%d moon=%d ki=%d blast=%d\n",slot,id,cost,kind,moon,ki,blast);
+}
+void TagNet_FfaFormReport(int actor,int key,int current,int action,int blast){
+    static int last[10],selection[10];
+    if((unsigned)actor>=10 || key<=0)return;
+    if(last[actor]!=current || selection[actor]!=key){
+        fprintf(stderr,"FFA active form actor=%d key=%d character=%d action=%d blast=%d frame=%u\n",
+                actor,key,current,action,blast,frame);
+        last[actor]=current;selection[actor]=key;
+    }
 }
 void TagNet_FfaFieldReport(unsigned mask){
     static unsigned last=~0u;

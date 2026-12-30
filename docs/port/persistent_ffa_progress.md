@@ -7207,3 +7207,26 @@ default gear and reached the same control point. The full native combat
 effects of every item and physical cross-PC play remain unverified.
 The signed update was applied to a separate Beta 58 test copy and
 preserved all 22 checked personal files.
+
+## Beta 60 preview — form-aware late join
+
+The regular Online Lobby now starts the separate preview from the setup page.
+Built-in fighters use the native roster, including the normal R3 conditions.
+A private receiver loads the active model and costume from the inspected
+checkpoint, keeping the selection and item bindings. Custom form changes are
+restricted to the same verified package. Warmup reconciles missing aura tasks
+and body lightning using local resources before full battle preflight.
+An unsupported sample cannot supply a seat proof. The persistent receiver
+continues past the offline trace endpoint and still requires a matching
+fresh host proof before forwarding input.
+
+Run port/tests/tag_ffa_stock_forms.py DATA PORT INDEX COSTUME with a
+matching preview build. The fixture expects a neutral R3 target one ID above
+the selected base. This convention is test-only. -4 selects roster ID 3,
+-30 selects 29 and charges first, and 0 selects the reciprocal linked pair
+from the test library. The fixture waits for publication after the change,
+then starts a separate client and checks its model, proof, second seat and
+continued play. Local Windows runs passed for IDs 3 to 4 with costume 1,
+29 to 30, and linked session IDs 512 to 513 with default and alternate
+costumes. Packaged menu hosting and custom joining also passed. Coverage
+is representative. Testing on separate PCs and other form paths remains.

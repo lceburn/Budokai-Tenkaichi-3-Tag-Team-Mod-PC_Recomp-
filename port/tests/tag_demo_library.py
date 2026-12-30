@@ -107,6 +107,15 @@ def pack(folder,index,out,expected=None,loadout=None):
     # An export attempt gets its own directory so retries cannot inherit a recipe.
     import tempfile
     dest=Path(tempfile.mkdtemp(dir=out,prefix='fighter-'))
+    if index<0:
+        import struct
+        roster=-1-index
+        values=list(loadout) if loadout is not None else [0]*9
+        if not 0<=roster<250 or len(values)!=9 or not 0<=values[0]<4 or any(not 0<=i<=350 for i in values[1:]):
+            raise ValueError('Invalid roster fighter or equipment.')
+        (dest/'selected.wnp').write_bytes(struct.pack('>8s10I',b'TTWSTK01',roster,*values))
+        print('Joining with native roster fighter',roster,flush=True)
+        return dest
     name,=export(folder,str(index),str(dest))
     bind_loadout(dest,loadout)
     if expected is not None and name!=expected:

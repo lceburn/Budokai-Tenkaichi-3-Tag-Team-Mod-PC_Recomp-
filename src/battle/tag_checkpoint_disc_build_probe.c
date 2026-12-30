@@ -85,7 +85,15 @@ static int continuation(unsigned tick,BtlTask *const *map){
  if(!Port_CheckpointContinuationSample(tick))return 1;
  if(!gEftDisc || !gEftDisc->mgr || !rngWrite(before))return 0;
  Port_CheckpointContinuationObserve(tick);
- if(!TagCheckpointRoster_Tick(tick) || !TagCheckpointControl_Tick(tick) || !observeStage(tick) || !TagCheckpointGlow_Tick(tick) || !Port_CheckpointAuraContinuation(tick,(u32)gEftAuraPool))goto done;
+ /* The first record can be unavailable during a model transition. No
+    proof has started in that case. Leave admission waiting for a complete
+    sample and keep the existing match moving. Never skip a partial group. */
+ if(!TagCheckpointRoster_Tick(tick)){
+  extern int TagNet_PersistentFfa(void);
+  if(TagNet_PersistentFfa() && rngWrite(after) && !memcmp(before,after,sizeof(before)))ok=1;
+  goto done;
+ }
+ if(!TagCheckpointControl_Tick(tick) || !observeStage(tick) || !TagCheckpointGlow_Tick(tick) || !Port_CheckpointAuraContinuation(tick,(u32)gEftAuraPool))goto done;
  if(!TagCheckpointDiscs_Describe(gEftDisc->mgr,map,active,&n,&queue,&pool) || !Port_CheckpointDiscsContinuation(tick,n,(u32)active,(u32)&queue,(u32)&pool) || !TagCheckpointEffectsAudit(tick,1) || !rngWrite(after) || memcmp(before,after,sizeof(before)))goto done;
  if(Port_CheckpointCurrentWanted(tick)){TagCheckpointCurrentEffects();if(!rngWrite(after) || memcmp(before,after,sizeof(before)))goto done;}
  if(!Port_CheckpointContinuationRng(tick,(u32)after))goto done;

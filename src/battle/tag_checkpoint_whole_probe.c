@@ -119,6 +119,41 @@ extern s32 Port_CheckpointReceiverResourcesEnabled(void),Port_CheckpointReceiver
 int TagCheckpointWholeFreshApply(unsigned actors,unsigned descriptors,unsigned contacts,BtlTask **map){
  unsigned char before[2528],after[2528];int ok;
  if(!map)return 0;
+ /* Only the fresh receiver's disposable warmup scene is touched here.
+    Run native destructors before restoring the particle free lists. */
+ {
+  extern int TagNet_FfaWarmAura(void);
+  extern void BtlTask_Kill(BtlTask *);
+  int mask=TagNet_FfaWarmAura();
+  if(mask>=0){
+   unsigned i;
+   if(!gEftAuraPool || actors>10 || *(u32 *)gEftAuraPool!=actors || ((unsigned)mask>>actors))return 0;
+   BtlTask **tasks=*(BtlTask ***)((u8 *)gEftAuraPool+0x490);
+   if(!tasks)return 0;
+   /* Warmup may have initialized lightning against the placeholder model.
+      Use native constructors and local model parameters. The ordinary
+      preflight still checks each texture binding and parameter flag. */
+   extern int Port_CheckpointWarmBolts(unsigned);
+   extern void *gEftBoltPool;
+   extern int EftBolt_Enable(s32);
+   extern void EftAura_Setup(void *,s32);
+   int bolts=Port_CheckpointWarmBolts(actors);
+   if(bolts>=0){
+    if(!gEftBoltPool || *(u32 *)gEftBoltPool!=actors || ((unsigned)bolts>>actors))return 0;
+    BtlTask **light=*(BtlTask ***)((u8 *)gEftBoltPool+0x470);
+    if(!light)return 0;
+    for(i=0;i<actors;i++){
+     if(light[i] && !(bolts&(1<<i)))BtlTask_Kill(light[i]);
+     if(!light[i] && (bolts&(1<<i)) && !EftBolt_Enable(i))return 0;
+    }
+   }
+   for(i=0;i<actors;i++)if(tasks[i] && (mask&(1<<i)))EftAura_Setup(tasks[i]->work,i);
+   for(i=0;i<actors;i++)if(tasks[i] && !(mask&(1<<i))){
+    BtlTask_Kill(tasks[i]);
+    if(tasks[i])return 0;
+   }
+  }
+ }
  if(Port_CheckpointReceiverResourcesEnabled()){
   ok=Port_CheckpointImpactRngWrite((u32)gRandState,(u32)&gRandIndex,(u32)&gBtlScene->randState,(u32)before) &&
      Port_CheckpointReceiverResources(actors,descriptors) &&
