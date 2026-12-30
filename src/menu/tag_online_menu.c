@@ -121,14 +121,13 @@ static void stage_choices(void) {
     }
     if(!stageCount)stageIds[stageCount++]=0;
 }
-/* Only stages verified through dedicated checkpoint admission. */
+/* Keep the dedicated setup and host menu on the authored lobby grid. */
 static s32 dedicated_choices(s32 *out) {
     s32 i,n=0;
-    for(i=0;i<stageCount;i++){
-        s32 id=stageIds[i];
-        if(id==0 || id==1 || id==2 || id==5)out[n++]=id;
-    }
-    if(!n){out[n++]=1;out[n++]=2;}
+    /* Stage 4 loads but fails the live checkpoint comparison on admission.
+       Keep it available in normal Host/Join, which has no mid-fight restore. */
+    for(i=0;i<stageCount;i++)if(stageIds[i]!=4)out[n++]=stageIds[i];
+    if(!n)out[n++]=2;
     return n;
 }
 static void load_face(s32 id) {
@@ -216,7 +215,7 @@ static void launchPreview(s32 role,s32 fighter,TsMember *member) {
         maps[0]=serverMap;maps[1]=dedicated_choices(maps+2);
         result=TagNet_OpenDedicated(serverIp,setup,fighter,(u32)&selected,(u32)maps);
     }
-    say(result==3?"Returned to dedicated lobby.":result==1?"Server started. Check the server console.":
+    say(result==4?"No server. Check host LAN IP and TCP 19358.":result==3?"Returned to dedicated lobby.":result==1?"Server started. Check the server console.":
         result==2?"That preview is already running.":"Cannot start engine/ServerPreview.exe.");
 }
 static void connect(void) {
@@ -499,7 +498,7 @@ static void dedicated(void) {
         button(3,48,186,416,40,"Set up a server",1);
         button(4,48,234,416,40,"Join  -  Choose fighter",1);
         button(5,48,282,416,40,"Spectate",1);
-        text(256,333,"Use your own LAN IP to host. Choose your fighter to join.",.61f,435,3);
+        text(256,333,"Use the host PC LAN IP on both PCs. 127.0.0.1 is local only.",.61f,435,3);
         button(6,48,361,136,30,"Back",1);
     }else{
         heading("SERVER SETUP","SELECT A SETTING TO CYCLE IT   -   FREE FOR ALL");

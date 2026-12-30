@@ -539,6 +539,7 @@ static SDL_Gamepad *pad_of(int player) {
 
 /* Alt+Enter belongs to the window, even when input is sampled before its
    queued event is handled. Keep Enter reserved if Alt is released first. */
+extern int Port_MouseButton(int),Port_MouseAxis(int);
 static int window_key(const bool *keys, int sc) {
     static unsigned held;
     unsigned bit = sc == SDL_SCANCODE_RETURN ? 1 : sc == SDL_SCANCODE_KP_ENTER ? 2 : 0;
@@ -552,8 +553,8 @@ static int window_key(const bool *keys, int sc) {
 static unsigned join_keys(int profile) {
     const bool *keys=SDL_GetKeyboardState(NULL);
     int start=sKeys[profile][14],back=sKeys[profile][15];
-    return (start>0&&start<SDL_SCANCODE_COUNT&&!window_key(keys,start)&&keys[start]?B_START:0) |
-        (back>0&&back<SDL_SCANCODE_COUNT&&!window_key(keys,back)&&keys[back]?B_SELECT:0);
+    return (Port_MouseButton(start) || (start>0&&start<SDL_SCANCODE_COUNT&&!window_key(keys,start)&&keys[start])?B_START:0) |
+        (Port_MouseButton(back) || (back>0&&back<SDL_SCANCODE_COUNT&&!window_key(keys,back)&&keys[back])?B_SELECT:0);
 }
 static int join_key_unique(int profile) {
     int i,key=sKeys[profile][14];
@@ -1309,11 +1310,11 @@ int Port_PadRead(int socket, unsigned char *data) {
         static const int noKeys[PORT_ACTIONS]={0};
         const int *k = keyProfile>=0?sKeys[keyProfile]:noKeys;
         for (a = 0; a < PORT_PAD_BUTTONS; a++) {
-            if (k[a] > 0 && k[a] < SDL_SCANCODE_COUNT && !window_key(ks, k[a]) && ks[k[a]] && !(gPortTboTyping && typing_key(k[a]))) {
+            if (Port_MouseButton(k[a]) || (k[a] > 0 && k[a] < SDL_SCANCODE_COUNT && !window_key(ks, k[a]) && ks[k[a]] && !(gPortTboTyping && typing_key(k[a])))) {
                 btn |= kActions[a].bit;
             }
         }
-#define HELD(n) (k[n] > 0 && k[n] < SDL_SCANCODE_COUNT && !window_key(ks, k[n]) && ks[k[n]] && !(gPortTboTyping && typing_key(k[n])))
+#define HELD(n) (Port_MouseButton(k[n]) || (k[n] > 0 && k[n] < SDL_SCANCODE_COUNT && !window_key(ks, k[n]) && ks[k[n]] && !(gPortTboTyping && typing_key(k[n]))))
         if (HELD(16)) { ly = 0x00; }
         if (HELD(17)) { ly = 0xFF; }
         if (HELD(18)) { lx = 0x00; }
@@ -1323,6 +1324,11 @@ int Port_PadRead(int socket, unsigned char *data) {
         if (HELD(22)) { rx = 0x00; }
         if (HELD(23)) { rx = 0xFF; }
 #undef HELD
+        if(socket==0){
+            int dx=Port_MouseAxis(0),dy=Port_MouseAxis(1);
+            if(dx)rx=128+dx;
+            if(dy)ry=128+dy;
+        }
     }
     btn |= script_buttons(socket);
     if(sChecking) btn &= ~(B_START|B_SELECT);

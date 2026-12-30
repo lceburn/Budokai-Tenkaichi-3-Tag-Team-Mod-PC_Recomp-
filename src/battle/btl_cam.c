@@ -603,8 +603,9 @@ void BtlCam_UpdateView(s32 side) {
         extern s32 Port_ModsCamZoom(s32 side);
         extern s32 Port_ModsCamCollide(s32 side);
         sPortZoomView[view->index] = 1000;
-        /* Script history and zoom are per view; technique cuts retain the native pose. */
-        {
+        /* Rollback can replace this view with an unscripted simulation pose.
+           Apply the online local camera once, when presenting the final view. */
+        if (!TagNet_Active() || !TagTeam_Active()) {
             Port_ModsCamera(side, objId, (s32)(u32)&view->pos, (s32)(u32)&view->rot);
             sPortZoomView[view->index] = Port_ModsCamZoom(side);
             if (Port_ModsCamCollide(side)) {
@@ -618,7 +619,9 @@ void BtlCam_UpdateView(s32 side) {
         extern void BtlCharApi_GetNodePos(s32,s32,Vec4 *);
         Vec4 anchor,desired;
         extern f32 TagGiant_Camera(s32);
+        extern int Port_MouseDistance(void);
         f32 factor=Port_TagOption(TAG_OPT_CAMERA_DISTANCE)*0.01f*TagGiant_Camera(objId);
+        if(TagNet_Active() || side==0)factor*=Port_MouseDistance()*0.01f;
         BtlCharApi_GetNodePos(objId,0x11,&anchor);
         desired=view->pos;
         desired.x=anchor.x+(desired.x-anchor.x)*factor;
@@ -1212,6 +1215,13 @@ s32 TagOnline_BeginDraw(void) {
     }
     if (!shared) {
         s32 objId=BattleSide_GetObjId(Battle_CameraViewActor(actor));
+        extern void Port_ModsCamera(s32,s32,s32,s32);
+        extern s32 Port_ModsCamZoom(s32),Port_ModsCamCollide(s32);
+        /* Use the actual local view for script history. EndDraw restores the
+           simulation view and its RNG even when a rollback just completed. */
+        Port_ModsCamera(view,objId,(s32)(u32)&nativeViews[0].pos,(s32)(u32)&nativeViews[0].rot);
+        sPortZoomView[0]=Port_ModsCamZoom(view);
+        if(Port_ModsCamCollide(view)) BtlCam_PortCollide(&nativeViews[0],objId);
         if (!Battle_CameraHasAuthored(objId)) BtlCam_CustomClearance(&nativeViews[0],objId);
     }
     nativeViews[0].index=0;BtlCam_SelectView(0);nativeSharedActor=actor;

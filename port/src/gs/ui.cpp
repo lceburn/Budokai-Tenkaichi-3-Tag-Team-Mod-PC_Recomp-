@@ -17,6 +17,32 @@ extern "C" void *PortStockTaunt_Animation(int donor);
 #include "imgui_impl_sdlgpu3.h"
 #include "imgui_impl_opengl3.h"
 #include "ui.h"
+#include "fight_panels.h"
+#include <atomic>
+static SDL_Window *mouseWindow;
+static bool mouseStick, wheelZoom, mouseBattle, mouseRelative;
+static std::atomic<int> motionX{0},motionY{0},wheelDistance{100};
+static std::atomic<bool> mouseButtons[256]{};
+static void release_mouse(){
+    motionX=0;motionY=0;
+    for(auto &b:mouseButtons)b=false;
+}
+extern "C" int Port_MouseButton(int key){
+    int id=key-SDL_SCANCODE_COUNT;
+    return id>0 && id<256 && mouseButtons[id].load();
+}
+extern "C" int Port_MouseDistance(void){return wheelDistance.load();}
+extern "C" int Port_MouseAxis(int axis){
+    int d=(axis?motionY:motionX).exchange(0);
+    return d<-16?-127:d>15?127:d*8;
+}
+static const char *binding_name(int code){
+    static char name[32];
+    if(code<=0)return "-";
+    if(code<SDL_SCANCODE_COUNT)return SDL_GetScancodeName((SDL_Scancode)code);
+    snprintf(name,sizeof name,"Mouse %d",code-SDL_SCANCODE_COUNT);
+    return name;
+}
 #include "namefont.h"
 #include "../port_release.h"
 #include "menu_text.h"
@@ -596,6 +622,9 @@ int Ui_Init(SDL_Window *window, SDL_GPUDevice *device, void *gl_context, const c
     }
     ImGui_ImplSDL3_SetGamepadMode(ImGui_ImplSDL3_GamepadMode_AutoAll, NULL, 0); // any connected controller works the window
     sDevice = device;
+    mouseWindow=window;
+    mouseStick=Port_Setting("mouse_right_stick",0)!=0;
+    wheelZoom=Port_Setting("mouse_wheel_zoom",0)!=0;
     sReady = true;
     language_init();
     load_strips(); /* the stage- and song-name overlays; the ready flags stay 0 if there is no strip */
@@ -1199,6 +1228,18 @@ int Ui_Event(const SDL_Event *ev) {
     if (!sReady) {
         return 0;
     }
+    if(ev->type==SDL_EVENT_WINDOW_FOCUS_LOST)release_mouse();
+    if(ev->type==SDL_EVENT_MOUSE_BUTTON_UP)mouseButtons[ev->button.button]=false;
+    if(!sOpen && !sQuit && !sChat && SDL_GetKeyboardFocus()==mouseWindow){
+        if(ev->type==SDL_EVENT_MOUSE_BUTTON_DOWN)mouseButtons[ev->button.button]=true;
+        if(mouseBattle && mouseStick && ev->type==SDL_EVENT_MOUSE_MOTION){
+            motionX.fetch_add((int)ev->motion.xrel);motionY.fetch_add((int)ev->motion.yrel);
+        }
+        if(mouseBattle && wheelZoom && ev->type==SDL_EVENT_MOUSE_WHEEL){
+            int z=wheelDistance.load()-(int)(ev->wheel.y*(ev->wheel.direction==SDL_MOUSEWHEEL_FLIPPED?-5:5));
+            wheelDistance=z<50?50:z>200?200:z;
+        }
+    }
     if (ev->type == SDL_EVENT_GAMEPAD_ADDED || ev->type == SDL_EVENT_GAMEPAD_REMOVED) { // (also while it is closed: its list of controllers)
         ImGui_ImplSDL3_ProcessEvent(ev);
         return 0;
@@ -1274,6 +1315,9 @@ int Ui_Event(const SDL_Event *ev) {
             }
             done = ev->key.scancode == SDL_SCANCODE_ESCAPE || ev->key.scancode == SDL_SCANCODE_DELETE ||
                    ev->key.scancode == SDL_SCANCODE_BACKSPACE || sCapKind == 1;
+        } else if(sCapKind==1 && sCapAction<PORT_ACTIONS && ev->type==SDL_EVENT_MOUSE_BUTTON_DOWN && ev->button.button) {
+            bind(SDL_SCANCODE_COUNT+ev->button.button);
+            done=true;
         } else if (sCapKind == 2 && ev->type == SDL_EVENT_GAMEPAD_BUTTON_DOWN) {
             bind((int)ev->gbutton.button);
             done = true;
@@ -2296,14 +2340,21 @@ static void controls_tab(void) {
     if (ImGui::CollapsingHeader("Sticks, triggers and vibration", ImGuiTreeNodeFlags_DefaultOpen)) {
         sticks_panel(player);
     }
-    ImGui::TextDisabled("Choose a binding, then press the new key or button. Esc keeps it, Delete clears it;");
+    if(ImGui::Checkbox("Mouse controls right stick (Player 1)",&mouseStick)){
+        Port_SettingSave("mouse_right_stick",mouseStick);release_mouse();
+    }
+    if(ImGui::Checkbox("Mouse wheel zoom",&wheelZoom)){
+        Port_SettingSave("mouse_wheel_zoom",wheelZoom);wheelDistance=100;
+    }
+    if(wheelZoom){ImGui::SameLine();if(ImGui::Button("Reset zoom"))wheelDistance=100;}
+    ImGui::TextDisabled("Choose a binding, then press a key or mouse button. Esc keeps it, Delete clears it.");
     ImGui::TextDisabled("with a controller, press nothing for five seconds to keep it.");
     // (never lower than a few rows: in a small window the tab scrolls as a whole instead)
     if (ImGui::BeginTable("bindings", 3, ImGuiTableFlags_RowBg | ImGuiTableFlags_ScrollY | ImGuiTableFlags_BordersInnerV,
                           ImVec2(0.0f, ImGui::GetContentRegionAvail().y > U(140.0f) ? ImGui::GetContentRegionAvail().y : U(140.0f)))) {
         ImGui::TableSetupScrollFreeze(0, 1);
         ImGui::TableSetupColumn("Action");
-        ImGui::TableSetupColumn("Keyboard");
+        ImGui::TableSetupColumn("Keyboard / mouse");
         ImGui::TableSetupColumn("Controller");
         ImGui::TableHeadersRow();
         {   // what opens and closes this window (not a player's: one for the program)
@@ -2349,7 +2400,7 @@ static void controls_tab(void) {
             ImGui::AlignTextToFramePadding();
             ImGui::TextUnformatted(PortInput_ActionLabel(a));
             ImGui::TableNextColumn();
-            snprintf(label, sizeof(label), "%s##k%d", waitKey ? "press a key..." : keys[a] > 0 ? SDL_GetScancodeName((SDL_Scancode)keys[a]) : "-", a);
+            snprintf(label, sizeof(label), "%s##k%d", waitKey ? "press a key..." : binding_name(keys[a]), a);
             if (ImGui::Button(label, ImVec2(-FLT_MIN, 0.0f))) {
                 capture(1, player, a);
             }
@@ -3125,6 +3176,15 @@ static bool frame_build(void) {
         ImGui_ImplOpenGL3_NewFrame();
     } else {
         ImGui_ImplSDLGPU3_NewFrame();
+    }
+    if(mouseWindow){
+        FpState state;
+        bool active=!sOpen && !sQuit && !sChat && SDL_GetKeyboardFocus()==mouseWindow &&
+            PortPanels_Read(&state) && state.battle;
+        if(!active && mouseBattle)release_mouse();
+        mouseBattle=active;
+        if((active && mouseStick)!=mouseRelative && SDL_SetWindowRelativeMouseMode(mouseWindow,active && mouseStick))
+            mouseRelative=active && mouseStick;
     }
     ImGui_ImplSDL3_NewFrame();
     ui_scale_apply(); // (the window's size is known from here)

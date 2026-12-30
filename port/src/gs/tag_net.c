@@ -269,6 +269,10 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
             if(!IsWindow(parent))return 0;
             HWND view=GetWindow(parent,GW_CHILD);
             if(view){
+                /* Alt+Tab can focus the paused lobby behind the embedded game.
+                   Only hand off focus when this window already owns it. */
+                if(GetForegroundWindow()==parent && GetFocus()==parent && IsWindowVisible(view))
+                    SetFocus(view);
                 RECT client,child;
                 if(GetClientRect(parent,&client) && GetClientRect(view,&child) &&
                    (child.right!=client.right || child.bottom!=client.bottom) && client.right && client.bottom)
@@ -279,7 +283,7 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
         CloseHandle(*running);*running=NULL;
         SetFocus(parent);
         SDL_PumpEvents();
-        return code==0?3:0;
+        return code==0?3:code==17?4:0;
     }
     return 1;
 #else
