@@ -47,6 +47,15 @@ extern void Port_RollBack(int),Port_UiNotice(const char *),Port_UiBanner(const c
 extern int Port_TagOption(int);
 extern unsigned long long Port_NetDigest(void);
 extern int gPortResim;
+/* The renderer reads the replay flag asynchronously. Fence only the
+   transition list, never a normal picture or a whole catch-up burst. */
+void TagNet_ReplayPicture(int begin) {
+    extern void Gs_RenderIdle(void);
+    Gs_RenderIdle();
+    if(begin && getenv("BT3_TRACE_REPLAY_PICTURE"))
+        fprintf(stderr,"presentation: suppressed replay-to-live list\n");
+    gPortResim=begin;
+}
 
 enum { PROTOCOL=13, MAGIC=0x544e4554, PAD=18, RING=8192, MAX_PACKET=4096, QUEUE=262144,
        TN_HELLO=1, TN_CONFIG, TN_READY, TN_START, TN_LOADED, TN_GO, TN_INPUT, TN_DIGEST, TN_LEAVE, TN_REJECT, TN_EDIT, TN_FINISHED, TN_ROOM, TN_PING, TN_PEERS, TN_ROLE, TN_NOTICE, TN_PRACTICE_END,
@@ -1156,8 +1165,15 @@ int TagNet_PreparingReplacement(void){
         peers[0].checkpointDone==1 && checkpoint_observer_apply() &&
         fast_receiver_test();
 }
+static SDL_AtomicInt receiverPace;
+int TagNet_ReceiverPictureLimit(void){
+    /* Prefer fewer interpolated pictures to skipping the whole battle tick. */
+    int trim=SDL_GetAtomicInt(&receiverPace);
+    return trim>=250?1:trim>=100?2:trim>=50?3:0;
+}
 int TagNet_CheckpointCatchup(void){
  static int on;static uint64_t initial;uint64_t head,read,gap;
+ if(!checkpoint_observer_apply() || replayError || phase!=4 || !replayLoaded)SDL_SetAtomicInt(&receiverPace,0);
  if(!checkpoint_observer_apply() || replayError || phase!=4)return on=0;
  if(!replayLoaded){
   /* Only advance the replacement's neutral preparation without presentation.
@@ -1170,8 +1186,19 @@ int TagNet_CheckpointCatchup(void){
     avoids toggling presentation on each ordinary packet arrival. */
  int tight=checkpointProofStatus==1 && getenv("BT3_LOCAL_RELAY_DEMO") &&
            getenv("BT3_RELAY_TIGHT_VIEW") && getenv("BT3_RELAY_RESPONSIVE");
- if(!on && gap>(tight?5u:120u)){on=1;initial=gap;fprintf(stderr,"checkpoint presentation: CATCHUP gap=%llu; receiver display pacing skipped, confirmed inputs only\n",(unsigned long long)gap);}
+ /* A normal burst of packets should not drop complete battle pictures.
+    Trim local waits gradually, leaving host speed and input ticks alone. */
+ int trim=0;
+ if(tight && gap>2){
+  /* When several confirmed inputs are already queued, show one genuine
+     picture per tick and spend the interpolation budget on draining them. */
+  trim=gap>=7?500:gap==6?250:gap==5?100:gap==4?50:20;
+ }
+ if(tight && frame%120==0 && !on && getenv("BT3_RELAY_TIMING"))
+  fprintf(stderr,"checkpoint pacing: frame=%u host_speed=%d gap=%llu trim_per_mille=%d\n",frame,config.speed,(unsigned long long)gap,trim);
+ if(!on && gap>(tight?10u:120u)){on=1;initial=gap;fprintf(stderr,"checkpoint presentation: CATCHUP gap=%llu; receiver display pacing skipped, confirmed inputs only\n",(unsigned long long)gap);}
  else if(on && gap<(tight?2u:8u)){on=0;fprintf(stderr,"checkpoint presentation: LIVE gap=%llu initial_gap=%llu; normal display pacing restored\n",(unsigned long long)gap,(unsigned long long)initial);}
+ SDL_SetAtomicInt(&receiverPace,on?0:trim);
  return on;
 }
 static void checkpoint_presentation(void){gPortResim=TagNet_CheckpointCatchup();}
@@ -1296,7 +1323,8 @@ int TagNet_View(void) {
 int TagNet_SpeedMilli(void) {
     int speed;extern int Port_GameSpeed(void);
     SDL_LockSpinlock(&uiLock);speed=status.phase>=2 && status.phase<=4?status.config.speed:0;SDL_UnlockSpinlock(&uiLock);
-    return (speed>=50 && speed<=200?speed:Port_GameSpeed())*10;
+    int base=(speed>=50 && speed<=200?speed:Port_GameSpeed())*10;
+    return base+(speed?base*SDL_GetAtomicInt(&receiverPace)/1000:0);
 }
 int TagNet_Option(int id,int fallback) {
     int value=fallback;
@@ -2786,6 +2814,7 @@ close_menu:
         return 0;
     }
     ffaSequence=0;SDL_LockSpinlock(&uiLock);memset(&ffaBoard,0,sizeof(ffaBoard));SDL_UnlockSpinlock(&uiLock);
+    SDL_SetAtomicInt(&receiverPace,0);
     memset(botReturn,0,sizeof(botReturn));memset(ffaKo,0,sizeof(ffaKo));memset(ffaKills,0,sizeof(ffaKills));memset(ffaDeaths,0,sizeof(ffaDeaths));
     frame=live=checked=sentDigest=0;memset(have,0,sizeof(have));TagNet_Watch(0,0);
     ND_Reset(roundId);

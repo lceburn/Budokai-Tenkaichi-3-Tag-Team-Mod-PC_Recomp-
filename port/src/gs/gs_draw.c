@@ -5324,6 +5324,9 @@ void GsGpu_FrameEnd(void) {
             sInterpLastBlank = gPortVBlanks;
             blanks = blanks < 1 ? 1 : blanks > 2 ? 2 : blanks;
             sInterpSteps = (interp_steps() < sInterpCap ? interp_steps() : sInterpCap) * (int)blanks / 2;
+            extern int TagNet_ReceiverPictureLimit(void);
+            int limit = TagNet_ReceiverPictureLimit();
+            if (limit && sInterpSteps > limit) sInterpSteps = limit;
             sInterpTickNs = (uint64_t)blanks * Port_BlankNs();
         }
         if (gsInterp > 0) {

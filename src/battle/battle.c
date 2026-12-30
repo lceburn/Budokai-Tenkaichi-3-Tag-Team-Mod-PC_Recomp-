@@ -413,6 +413,11 @@ void Battle_Loop(void) {
         NR_PHASE(NP_MECHANICS);TagTeam_UpdateMechanics();
         done = BtlGame_Update();
 #ifdef PORT
+        /* The network may finish replay in either blank of Gfx_EndFrame.
+           This list was built without local camera, spectator and HUD hooks.
+           Keep it simulation-only even if the next tick is live. */
+        extern int gPortResim;
+        int replayPicture = gPortResim;
         NR_PHASE(NP_VIEW_PREP);
         { extern s32 TagOnline_BeginDraw(void); if(TagOnline_BeginDraw()) {
             draw=0;BtlObj_UpdateVisibility(0);BtlObj_FinishVisibility(0);
@@ -439,6 +444,14 @@ void Battle_Loop(void) {
         {extern void TagLobbyMenu_Draw(void),TagLobby_Draw(void);TagLobbyMenu_Draw();TagLobby_Draw();}
 #endif
         NR_PHASE(NP_FRAME_END);Gfx_EndFrame(2);
+#ifdef PORT
+        if (replayPicture && !gPortResim) {
+            extern void TagNet_ReplayPicture(int begin);
+            TagNet_ReplayPicture(1);
+            Dma_Flush();
+            TagNet_ReplayPicture(0);
+        } else
+#endif
         Dma_Flush();
     } while (!done);
     NR_PHASE(NP_IDLE);NR_VIEW(-1);
