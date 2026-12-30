@@ -1,9 +1,32 @@
 """Standalone coordinator for a trusted private network."""
 import ipaddress
+import socket
+import time
 import os
 from pathlib import Path
 import sys
 import tempfile
+
+
+def wait_for_match(ip,restarting=False):
+    # Query only the supplied endpoint. Refuse unrelated services and wait
+    # for an actual checkpoint during a coordinated restart.
+    deadline=time.monotonic()+(90 if restarting else 15)
+    while True:
+        try:
+            with socket.create_connection((str(ip),19358),timeout=4) as conn:
+                conn.sendall(bytes((0,0,0,8))+b'FFA?')
+                response=b''
+                while len(response)<8:
+                    part=conn.recv(8-len(response))
+                    if not part:raise ConnectionError('No server reply')
+                    response+=part
+                if response==bytes((0,0,0,8))+b'FFA!':return
+                if response!=bytes((0,0,0,8))+b'FFA.':raise SystemExit(17)
+        except OSError:
+            if not restarting:raise SystemExit(17)
+        if time.monotonic()>=deadline:raise SystemExit(17)
+        time.sleep(1)
 
 
 def lobby_options(argv):
@@ -19,12 +42,12 @@ def lobby_options(argv):
             selection,1+((setup>>3)&1),[levels[(setup>>(8+2*i))&3] for i in range(count)])
 
 
-# Keep in sync with dedicated_choices in tag_online_menu.c.
+# Standalone defaults. In-game hosts supply the actual stage grid for their disc.
 PREVIEW_MAPS=(0,1,2,5)
 
 def map_options(encoded):
     stage,*maps=map(int,encoded.split(','))
-    if not maps or stage not in maps or len(set(maps))!=len(maps) or any(i not in PREVIEW_MAPS for i in maps):
+    if not maps or stage not in maps or len(set(maps))!=len(maps) or any(i<0 or i>=99 or i==35 for i in maps):
         raise ValueError('Invalid dedicated stage list')
     return stage,maps
 
@@ -75,6 +98,8 @@ def main():
     if not any(ip in ipaddress.ip_network(net) for net in
                ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','127.0.0.0/8')):
         raise ValueError('Use a private LAN or VPN address.')
+    # Fail before opening a black embedded view on an unreachable LAN IP.
+    if role=='player':wait_for_match(ip)
     data=root/'gamedata'
     if not (data/'native-roster.tsv').is_file():
         raise ValueError('Finish normal game setup first.')
@@ -116,7 +141,25 @@ def main():
             current.insert(current.index('--label')+1,Path(session).name)
             sys.argv[1:]=current+['--map-id',str(stage)]
             action=launch()
-            if role!='host':return
+            if role!='host':
+                if action!='rejoin':return
+                # Wait for the old listener to drain and the new one to bind.
+                time.sleep(4)
+                wait_for_match(ip,True)
+                continue
+            if 'FFA_NEXT_BOTS' in os.environ and '--starting-bots' in args:
+                order=[i for i in range(10 if choice=='3' else 5) if i not in (2,3,4)]+[2,3,4]
+                previous=roster.copy()
+                bots=[]
+                for entry in filter(None,os.environ.pop('FFA_NEXT_BOTS').split(',')):
+                    seat,level=entry.split(':')
+                    roster[len(bots)]=previous[order.index(int(seat))]
+                    bots.append(level)
+                if isinstance(action,tuple) and action[0]=='newbot':
+                    roster[len(bots)]=action[1]
+                    bots.append('normal')
+                    action='restart'
+                args[args.index('--starting-bots')+1:]=bots
             if isinstance(action,tuple) and action[0]=='map':
                 stage=action[1]
                 print('Changing to map',stage,flush=True)
@@ -125,7 +168,7 @@ def main():
             elif action!='restart':
                 if role=='host' and owner:path.unlink(missing_ok=True)
                 return
-        print('Restarting server. Players must reconnect.',flush=True)
+        print('Restarting server. Connected players will attempt to rejoin.',flush=True)
 
 
 if __name__=='__main__':

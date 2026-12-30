@@ -680,7 +680,9 @@ void Hud_Draw(void) {
             }
             Port_GsMarker(PORT_2D_CENTER);
             if(!shared && TagTeam_ViewCount()>1) Port_GsMarker(0x54);
-            HudNode_Update(gHud->timer); HudNode_Draw(gHud->timer,0);
+            HudNode_Update(gHud->timer);
+            { extern int TagNet_PersistentFfa(void);
+              if(!TagNet_PersistentFfa()) HudNode_Draw(gHud->timer,0); }
             Port_GsMarker(0x5F);
         }
         if(!DemoCam_IsActive() && ((gHud->flags & (HUD_SHOW_PROMPT|HUD_SHOW_COMBO)) || BtlSeq_IsFighting()))

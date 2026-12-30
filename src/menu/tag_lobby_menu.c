@@ -54,14 +54,35 @@ void TagLobbyMenu_Draw(void) {
     Ps_Rect(0,0,512,448,Ps_Rgba(26,13,44,128),Ps_Rgba(69,35,82,128));
     Ps_Heading(256,18,dedicated?"DEDICATED SERVER":"PRACTICE LOBBY",1.45f,478,128);
     Ps_Text(256,58,dedicated?"The battle continues while this menu is open.":"The practice map keeps running while this menu is open.",.64f,478,3);
-    static char serverItems[][24]={"Resume","Leave Server","Add bot","Remove bot","All bots idle","All bots normal"};
-    for(i=0;i<(dedicated?(ui.host?6:2):3);i++) {
+    static char serverItems[][24]={"Resume","Leave Server","Add bot","Remove bot","All bots idle","All bots normal","Change map"};
+    for(i=0;i<(dedicated?(ui.host?7:2):3);i++) {
         float y=90+i*42;u32 a=ui.choice==i?Ps_Rgba(255,235,158,128):Ps_Rgba(181,211,233,120);
         u32 b=ui.choice==i?Ps_Rgba(237,161,43,128):Ps_Rgba(103,120,169,120);
         Ps_Quad(28,y,278,y,22,y+34,272,y+34,a,a,b,b);
         Ps_Text(150,y+5,dedicated?serverItems[i]:guest[i],.77f,231,ui.choice==i?1:0);
     }
-    if(dedicated)return;
+    if(dedicated){
+        if(ui.host){
+            extern int TagNet_AdminPick(int);
+            extern void TagNet_MenuName(s32,s32,u32,s32);
+            int id=TagNet_AdminPick(ui.choice);
+            if(ui.choice==3 && id>=0){
+                int fighter=TagNet_AdminPick(7);
+                sprintf(label,"Slot %d",id+1);
+                Ps_Text(392,135,label,.7f,205,1);
+                id=fighter==255?-1:fighter;
+            }
+            if(ui.choice==2 || ui.choice==3 || ui.choice==6){
+                if(id>=0)TagNet_MenuName(ui.choice==6,id,(u32)label,sizeof(label));
+                else sprintf(label,"%s",ui.choice==3?"No selection":"Default");
+                Ps_Text(392,174,label,.68f,205,1);
+                Ps_Text(392,215,"Left / Right to choose",.58f,207,3);
+                if(ui.choice==6 || (ui.choice==2 && id>=0))
+                    Ps_Text(256,400,"Confirm restarts the match and resets scores. Players reconnect.",.59f,476,3);
+            }
+        }
+        return;
+    }
     Ps_Text(395,94,"PVP LEADERBOARD",.72f,202,1);
     Ps_Text(395,117,"Player          W / L / D",.58f,202,3);
     for(i=1;i<TL_MEMBERS;i++)if(ui.lobby.members[i].present) {

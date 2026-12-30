@@ -88,11 +88,43 @@ class PreviewTest(unittest.TestCase):
             prompt.bot_command('bots 0')
             self.assertEqual(file.read_bytes()[:2],bytes(2))
 
+    def test_wait_for_match(self):
+        import server_preview as preview
+        from unittest.mock import patch
+        with patch.object(preview.socket,'create_connection') as connect,patch.object(preview.time,'sleep'):
+            sock=connect.return_value.__enter__.return_value
+            sock.recv.side_effect=[bytes([0,0,0,8])+b'FFA.',bytes([0,0]),bytes([0,8])+b'FFA!']
+            preview.wait_for_match('127.0.0.1')
+            self.assertEqual(connect.call_count,2)
+            sock.recv.side_effect=[b'unrelated']
+            with self.assertRaises(SystemExit) as failure:preview.wait_for_match('127.0.0.1')
+            self.assertEqual(failure.exception.code,17)
+            connect.side_effect=TimeoutError()
+            with self.assertRaises(SystemExit):preview.wait_for_match('127.0.0.1')
+
+    def test_host_menu(self):
+        prompt=PreviewConsole({i:[0,0] for i in range(5)})
+        prompt.names={0:"First",31:"Second"}
+        prompt.maps=(1,2,5)
+        self.assertEqual(prompt.menu(bytes([6,5])),('map',5))
+        self.assertIsNone(prompt.menu(bytes([6,35])))
+        self.assertEqual(prompt.menu(bytes([2,0])),('newbot',0))
+        self.assertIsNone(prompt.menu(bytes([2,250])))
+        with contextlib.redirect_stdout(io.StringIO()):
+            prompt.menu(bytes([3,0]))
+            self.assertEqual(prompt.bots,[1])
+            prompt.menu(bytes([3,4]))
+            self.assertEqual(prompt.bots,[1])
+            prompt.menu(b'2')
+            self.assertEqual(len(prompt.bots),2)
+        self.assertIsNone(prompt.menu(b'bad'))
+
     def test_stage_grid(self):
         from server_preview import map_options
         stage,grid=map_options('5,0,1,2,5')
         self.assertEqual(stage,5)
-        for bad in ('35,35','27,27','2,0,1','0,0,0','99,99','1,-1,1'):
+        self.assertEqual(map_options('27,2,27'),(27,[2,27]))
+        for bad in ('35,35','2,2,35','2,0,1','0,0,0','99,99','1,-1,1'):
             with self.assertRaises(ValueError):map_options(bad)
         prompt=PreviewConsole({})
         prompt.maps=grid

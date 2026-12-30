@@ -922,7 +922,8 @@ static void push_game(lua_State *L, const FpState *fp, const ModsGame *g) {
     }
     set_bool(L, "split", g->split);
     set_bool(L, "swapped", Port_HudSwap());
-    if (fp->battle && fp->timerSet) {
+    extern int TagNet_PersistentFfa(void);
+    if (fp->battle && fp->timerSet && !TagNet_PersistentFfa()) {
         lua_createtable(L, 0, 2);
         set_int(L, "value", fp->timer);
         set_bool(L, "clock", fp->timerClock);

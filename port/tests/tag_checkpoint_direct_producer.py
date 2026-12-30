@@ -275,6 +275,11 @@ class PreviewConsole:
   free=[i for i in self.order if i not in self.seats]
   wanted=max(0,self.count-(len(self.seats) if self.fill else 0))
   self.bots=free[:wanted]
+  if hasattr(self,'menu_file'):
+   pending=self.menu_file.with_suffix('.tmp')
+   pending.write_bytes(bytes([len(self.maps),*self.maps,len(self.bots),*(x for i in self.bots for x in (i,self.roster[i]%256))]))
+   try:pending.replace(self.menu_file)
+   except PermissionError:pass
   if self.controls:
    mask=sum(1<<i for i in self.bots)
    part=self.controls.with_suffix('.part')
@@ -323,6 +328,17 @@ class PreviewConsole:
   self.sync_bots()
   print('Scripted bots',len(self.bots),self.level,'fill target' if self.fill else 'requested bots',self.count,
         'active slots',', '.join(f'{i+1} ({self.levels.get(i,self.level)})' for i in self.bots) or 'none',flush=True)
+ def menu(self,data):
+  direct={b'2':'addbot',b'3':'removebot',b'4':'difficulty idle',b'5':'difficulty normal'}
+  if data in direct:
+   self.bot_command(direct[data])
+   return
+  if len(data)!=2:return
+  kind,value=data
+  if kind==6 and value in self.maps:return ('map',value)
+  if kind==3 and value in self.bots:self.bot_command(f'removebot {value+1}')
+  if kind==2 and value in self.names and len(self.bots)+len(self.seats)<len(self.board):
+   return ('newbot',value)
  def tick(self):
   if self.melee_only and time.monotonic()>=self.expiry:
    self.melee_only=False
@@ -470,6 +486,7 @@ def run_session(a,retry=False):
   assert a.manual_seat and not a.preview_server and sys.platform=='win32'
   import msvcrt
   cmd+=['--preview-role',a.preview_role]
+  cmd+=['--env','BT3_FFA_RESTART_FILE='+str(session/'map.request')]
   if a.preview_role=='host':cmd+=['--paced']
   else:
    cmd+=['--client-env','watch0:BT3_FFA_LEAVE_FILE='+str(session/'stop.request')]
@@ -516,6 +533,10 @@ def run_session(a,retry=False):
   if controls and getattr(a,'starting_bots',None) is not None:
    console.count=len(a.starting_bots)
    console.levels=dict(zip(console.order,a.starting_bots))
+   console.sync_bots()
+  if controls and os.environ.get('FFA_CONTROL_PATH'):
+   console.menu_file=Path(os.environ['FFA_CONTROL_PATH']+'.list')
+   console.roster=roster
    console.sync_bots()
   if controls and not getattr(sys,'frozen',False) and os.getenv('BT3_FFA_TEST_FILL')=='1':
    console.bot_command('fill 10')
@@ -814,11 +835,20 @@ def run_session(a,retry=False):
   proc=subprocess.Popen(cmd,cwd=root,stdout=log,stderr=subprocess.STDOUT,
                         creationflags=subprocess.CREATE_NO_WINDOW if os.environ.get('FFA_PARENT_WINDOW') and sys.platform=='win32' else 0)
   try:
+   def transition(action):
+    if action=='restart' or isinstance(action,tuple):
+     # Notify connected game clients before the host process is torn down.
+     (session/'map.request').touch()
+     time.sleep(1.2)
+     if os.environ.get('FFA_CONTROL_PATH'):
+      os.environ['FFA_NEXT_BOTS']=','.join(f'{i}:{console.levels.get(i,console.level)}' for i in console.bots)
+    return action
    startup_deadline=time.monotonic()+(650 if a.preview_role else 60)
    deadline=time.monotonic()+700;last=None;report=None;compared=False;announced=False
    while a.preview_role or time.monotonic()<deadline:
     if a.preview_role:
      if (session/"stop.request").is_file():return
+     if a.preview_role=='player' and (session/'map.request').exists():return 'rejoin'
      if proc.poll() is not None:
       if a.preview_role=='player' and proc.returncode==0 and announced:return
       if a.preview_role=='player' and not announced and not retry:
@@ -834,8 +864,8 @@ def run_session(a,retry=False):
        data=request.read_bytes()
        if data:
         request.unlink()
-        command={b'2':'addbot',b'3':'removebot',b'4':'difficulty idle',b'5':'difficulty normal'}.get(data)
-        if command:console.bot_command(command)
+        action=console.menu(data)
+        if action:return transition(action)
       except OSError:pass
      while (sys.stdin and sys.stdin.isatty()) and msvcrt.kbhit():
       key=msvcrt.getwch()
@@ -846,7 +876,7 @@ def run_session(a,retry=False):
        if key.lower()=='q':return
        continue
       action=console.key(key)
-      if action:return action
+      if action:return transition(action)
      path=out/'clients'/('bt4-host.log' if server else 'bt4-watch0.log')
      if server:console.tick()
      if server and path.exists():
@@ -863,6 +893,9 @@ def run_session(a,retry=False):
          print(line.decode('ascii',errors='replace').strip(),flush=True)
      marker='checkpoint fresh wire: PUBLISHED serial=' if server else 'checkpoint observer: AUTO VERIFIED source_frame=' if a.spectate else 'manual relay: device read seat='
      progress=path.read_text(errors='replace') if not announced and path.exists() else ''
+     if not server and not announced and any(reason in progress for reason in
+        ('Could not reach the host.', 'Could not connect to the host.', 'Connection to the host was lost.')):
+      raise SystemExit(17)
      if not waiting_announced and 'FFA group waiting' in progress:
       print('Fighter verified. Waiting for the other starting players (up to 120 simulation seconds for large groups, 60 for smaller ten-fighter groups, 15 otherwise).',flush=True)
       waiting_announced=True

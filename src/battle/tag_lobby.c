@@ -314,7 +314,7 @@ void TagLobby_Update(void) {
     }
 }
 extern int TagNet_PersistentFfa(void),TagNet_FfaProbe(void);
-extern void TagNet_FfaKo(int,int);
+extern void TagNet_FfaKo(int,int,int);
 static int fatalOwner[TN_PLAYERS];
 void TagLobby_FfaDamage(s32 victim,s32 source){
     if(TagNet_PersistentFfa() && (u32)victim<(u32)TagTeam_Count() && gauge(victim)->health<=0)
@@ -339,7 +339,9 @@ static void ffa_recover(int i){
         }
         if(j==TagTeam_Count()){pos=p;break;}
     }
-    TagNet_FfaKo(i,fatalOwner[i]-1);
+    { int slot=0;
+      while(slot<TagTeam_Count() && TagTeam_ControlActor(slot)!=i)slot++;
+      TagNet_FfaKo(i,fatalOwner[i]-1,slot<TagTeam_Count()?slot:-1); }
     BtlPartner_Release(c);
     memset(&((BtlMemberChr *)c)->queue,0,sizeof(((BtlMemberChr *)c)->queue));
     gauge(i)->health=gauge(i)->healthMax;

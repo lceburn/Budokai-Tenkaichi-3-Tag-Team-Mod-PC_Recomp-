@@ -22,10 +22,21 @@ static uint64_t resource(const TcStagePartBinding *b){
 }
 static uint32_t navResource(const unsigned char *n){uint64_t h=UINT64_C(14695981039346656037);uint32_t flags=rd(n+0x10)&~2u;unsigned char f[4];wr(f,flags);h=hash(h,n,16);h=hash(h,f,4);h=hash(h,n+0x14,0x1c);return (uint32_t)h^(uint32_t)(h>>32);}
 static size_t sizeOf(unsigned n,unsigned r,unsigned v){return 32+(size_t)n*80+(size_t)r*112+(size_t)v*16;}
+/* Model objects and animation definitions are independent arrays on BT4.
+ * Header word 7 is zero for the original equal-count layout, otherwise
+ * definition count + 1. Extra definitions append a frame and asset hash.
+ * No synthetic object or remote pointer is ever applied to local memory. */
+static unsigned defsCount(const TcStageObjectsBinding *b){return (unsigned)(b->definitionBytes/64);}
+static unsigned defsTag(const TcStageObjectsBinding *b){return defsCount(b)==b->count?0:defsCount(b)+1;}
+static size_t tailBytes(unsigned n,unsigned d){return d>n?(d-n)*16u:0;}
+static const unsigned char *defAt(const TcStageObjectsBinding *b,unsigned i){
+ static const unsigned char absent[64]={0};
+ return i<defsCount(b)?b->definitions+i*64:absent;
+}
 static int binding(const TcStageObjectsBinding *b){
  unsigned i;if(!b || b->stage>=65536 || b->count>TC_STG_OBJECTS || b->refs>TC_STG_REFS || b->navCount>TC_STG_NAV ||
-  (b->count && (!b->objects || !b->definitions)) || (b->refs && !b->part) || (b->navCount && !b->nav) ||
-  b->objectBytes<(size_t)b->count*0x50 || b->definitionBytes<(size_t)b->count*0x40 || b->navBytes<(size_t)b->navCount*0x30)return 0;
+  (b->count && !b->objects) || (b->definitionBytes && !b->definitions) || (b->refs && !b->part) || (b->navCount && !b->nav) ||
+  b->objectBytes<(size_t)b->count*0x50 || b->definitionBytes%64 || b->definitionBytes>TC_STG_OBJECTS*64u || b->navBytes<(size_t)b->navCount*0x30)return 0;
  for(i=0;i<b->refs;i++){
   const TcStagePartBinding *p=&b->part[i];if(!p->part || p->object>=b->count || p->slot>=TC_STG_REFS+6)return 0;
   if(p->node){unsigned n=rd(p->node+0x40);if(n>4096 || (n && !p->keys) || p->keyBytes<(size_t)n*32)return 0;}
@@ -34,12 +45,19 @@ static int binding(const TcStageObjectsBinding *b){
 }
 int TcStageObjects_Validate(const unsigned char *p,size_t bytes){
  unsigned n,r,v,i,j,at=0;const unsigned char *refs,*nav;
- if(!p || bytes<32 || memcmp(p,"TCSO0001",8) || rd(p+8)!=bytes || rd(p+12)>=65536 || rd(p+28))return 0;
- n=rd(p+16);r=rd(p+20);v=rd(p+24);if(n>TC_STG_OBJECTS || r>TC_STG_REFS || v>TC_STG_NAV || bytes!=sizeOf(n,r,v))return 0;
+ if(!p || bytes<32 || memcmp(p,"TCSO0001",8) || rd(p+8)!=bytes || rd(p+12)>=65536 || rd(p+28)>TC_STG_OBJECTS+1)return 0;
+ n=rd(p+16);r=rd(p+20);v=rd(p+24);
+ unsigned d=rd(p+28)?rd(p+28)-1:n;
+ if(n>TC_STG_OBJECTS || r>TC_STG_REFS || v>TC_STG_NAV || bytes>TC_STG_PACKET_MAX ||
+    (rd(p+28) && d==n) || bytes!=sizeOf(n,r,v)+tailBytes(n,d))return 0;
+ for(i=n;i<d;i++){
+  const unsigned char *row=p+sizeOf(n,r,v)+(i-n)*16;
+  if(!finiteWords(row,4) || rd(row+4))return 0;
+ }
  refs=p+32+n*80;nav=refs+r*112;
  for(i=0;i<n;i++){
   const unsigned char *o=p+32+i*80;unsigned pieces=rd(o+28),mask=rd(o+56),expected=pieces,state=rd(o+4);
-  if(rd(o)!=i || state>3 || ((state&1) && rd(o+8)) || rd(o+12)>INT32_MAX || rd(o+16)>INT32_MAX || mask>63 || pieces>TC_STG_REFS ||
+  if((i>=d && rd(o+52)) || rd(o)!=i || state>3 || ((state&1) && rd(o+8)) || rd(o+12)>INT32_MAX || rd(o+16)>INT32_MAX || mask>63 || pieces>TC_STG_REFS ||
      (rd(o+24)!=UINT32_MAX && rd(o+24)>=n) || !finiteWords(o+32,16) || !finiteWords(o+52,4) || rd(o+72) || rd(o+76))return 0;
   for(j=0;j<6;j++)expected+=(mask>>j)&1;
   if(expected!=rd(o+60) || expected>r-at)return 0;
@@ -58,11 +76,16 @@ int TcStageObjects_Validate(const unsigned char *p,size_t bytes){
 }
 int TcStageObjects_Capture(const TcStageObjectsBinding *b,unsigned char *p,size_t capacity,size_t *written){
  size_t bytes;unsigned i,j,at=0;unsigned char *refs,*nav;
- if(!binding(b) || !p || !written)return 0;bytes=sizeOf(b->count,b->refs,b->navCount);if(capacity<bytes)return 0;
- memset(p,0,bytes);memcpy(p,"TCSO0001",8);wr(p+8,bytes);wr(p+12,b->stage);wr(p+16,b->count);wr(p+20,b->refs);wr(p+24,b->navCount);
+ if(!binding(b) || !p || !written)return 0;bytes=sizeOf(b->count,b->refs,b->navCount)+tailBytes(b->count,defsCount(b));if(capacity<bytes || bytes>TC_STG_PACKET_MAX)return 0;
+ memset(p,0,bytes);memcpy(p,"TCSO0001",8);wr(p+8,bytes);wr(p+12,b->stage);wr(p+16,b->count);wr(p+20,b->refs);wr(p+24,b->navCount);wr(p+28,defsTag(b));
+ for(i=b->count;i<defsCount(b);i++){
+  unsigned char *row=p+sizeOf(b->count,b->refs,b->navCount)+(i-b->count)*16;
+  const unsigned char *d=defAt(b,i);uint64_t h=definition(d);
+  memcpy(row,d+0x1c,4);wr(row+8,(uint32_t)h);wr(row+12,(uint32_t)(h>>32));
+ }
  refs=p+32+b->count*80;nav=refs+b->refs*112;
  for(i=0;i<b->count;i++){
-  const unsigned char *s=b->objects+i*0x50,*d=b->definitions+i*0x40;unsigned char *o=p+32+i*80;unsigned mask=0,first=at;uint64_t h=definition(d);
+  const unsigned char *s=b->objects+i*0x50,*d=defAt(b,i);unsigned char *o=p+32+i*80;unsigned mask=0,first=at;uint64_t h=definition(d);
   wr(o,i);memcpy(o+4,s,4);memcpy(o+8,s+8,4);memcpy(o+12,s+0x2c,8);memcpy(o+20,s+0x34,8);memcpy(o+28,s+0x24,4);memcpy(o+32,s+0x40,16);memcpy(o+48,d+8,4);memcpy(o+52,d+0x1c,4);
   while(at<b->refs && b->part[at].object==i){if(b->part[at].slot<6)mask|=1u<<b->part[at].slot;at++;}
   wr(o+56,mask);wr(o+60,at-first);wr(o+64,(uint32_t)h);wr(o+68,(uint32_t)(h>>32));
@@ -82,10 +105,15 @@ int TcStageObjects_Capture(const TcStageObjectsBinding *b,unsigned char *p,size_
 }
 int TcStageObjects_Preflight(const TcStageObjectsBinding *b,const unsigned char *p,size_t bytes){
  unsigned i,j;const unsigned char *refs,*nav;
- if(!binding(b) || !TcStageObjects_Validate(p,bytes) || rd(p+12)!=b->stage || rd(p+16)!=b->count || rd(p+20)!=b->refs || rd(p+24)!=b->navCount)return 0;
+ if(!binding(b) || !TcStageObjects_Validate(p,bytes) || rd(p+12)!=b->stage || rd(p+16)!=b->count || rd(p+20)!=b->refs || rd(p+24)!=b->navCount || rd(p+28)!=defsTag(b))return 0;
+ for(i=b->count;i<defsCount(b);i++){
+  const unsigned char *row=p+sizeOf(b->count,b->refs,b->navCount)+(i-b->count)*16;
+  uint64_t h=definition(defAt(b,i));
+  if(rd(row+8)!=(uint32_t)h || rd(row+12)!=(uint32_t)(h>>32))return 0;
+ }
  refs=p+32+b->count*80;nav=refs+b->refs*112;
  for(i=0;i<b->count;i++){
-  const unsigned char *o=p+32+i*80,*s=b->objects+i*0x50,*d=b->definitions+i*0x40;uint64_t h=definition(d);
+  const unsigned char *o=p+32+i*80,*s=b->objects+i*0x50,*d=defAt(b,i);uint64_t h=definition(d);
   if(rd(o+20)!=rd(s+0x34) || rd(o+24)!=rd(s+0x38) || rd(o+28)!=rd(s+0x24) || rd(o+48)!=rd(d+8) || rd(o+64)!=(uint32_t)h || rd(o+68)!=(uint32_t)(h>>32))return 0;
  }
  for(i=0;i<b->refs;i++){
@@ -108,8 +136,11 @@ int TcStageObjects_Apply(const TcStageObjectsBinding *b,const unsigned char *p,s
  if(!TcStageObjects_Preflight(b,p,bytes))return 0;
  refs=p+32+b->count*80;nav=refs+b->refs*112;
  for(i=0;i<b->count;i++){
-  const unsigned char *o=p+32+i*80;unsigned char *s=b->objects+i*0x50,*d=b->definitions+i*0x40;
-  memcpy(s,o+4,4);memcpy(s+8,o+8,4);memcpy(s+0x2c,o+12,8);memcpy(s+0x40,o+32,16);memcpy(d+0x1c,o+52,4);
+  const unsigned char *o=p+32+i*80;unsigned char *s=b->objects+i*0x50;
+  memcpy(s,o+4,4);memcpy(s+8,o+8,4);memcpy(s+0x2c,o+12,8);memcpy(s+0x40,o+32,16);if(i<defsCount(b))memcpy(b->definitions+i*64+0x1c,o+52,4);
+ }
+ for(i=b->count;i<defsCount(b);i++){
+  memcpy(b->definitions+i*64+0x1c,p+sizeOf(b->count,b->refs,b->navCount)+(i-b->count)*16,4);
  }
  for(i=0;i<b->refs;i++){
   const TcStagePartBinding *s=&b->part[i];const unsigned char *q=refs+i*112;unsigned flags=rd16(s->part+2);
@@ -129,8 +160,10 @@ int TcStageObjects_BindLocal(TcStageObjectsBinding *out,unsigned stage,unsigned 
  unsigned i,j,data,objects,defs;unsigned char *s=Port_Ptr(stage);
  if(!out || !stage || capacity>TC_STG_REFS || (capacity && !parts))return 0;memset(b,0,sizeof(*b));b->stage=stageId;b->count=rd(s+0x44);data=rd(s+4);objects=rd(s+0x48);
  if(b->count>TC_STG_OBJECTS || !data || (b->count && !objects))return 0;
- if(rd((unsigned char *)Port_Ptr(data)+8)!=b->count)return 0;defs=rd((unsigned char *)Port_Ptr(data)+12);
- b->objects=Port_Ptr(objects);b->definitions=Port_Ptr(defs);b->objectBytes=(size_t)b->count*0x50;b->definitionBytes=(size_t)b->count*0x40;b->part=parts;
+ unsigned definitions=rd((unsigned char *)Port_Ptr(data)+8);
+ defs=rd((unsigned char *)Port_Ptr(data)+12);
+ if(definitions>TC_STG_OBJECTS || (definitions && !defs))return 0;
+ b->objects=Port_Ptr(objects);b->definitions=Port_Ptr(defs);b->objectBytes=(size_t)b->count*0x50;b->definitionBytes=(size_t)definitions*0x40;b->part=parts;
  for(i=0;i<b->count;i++){
   const unsigned char *o=b->objects+i*0x50;unsigned pieces=rd(o+0x24),table=rd(o+0x28);
   if(pieces>TC_STG_REFS || (pieces && !table))return 0;
@@ -189,7 +222,9 @@ static int localBinding(TcStageObjectsBinding *b,unsigned stage,unsigned stageId
 }
 static int rememberObjects(const TcStageObjectsBinding *b){
  unsigned i;if(!TcUndo_Active())return 1;
- if(!TcUndo_Remember(b->objects,b->objectBytes) || !TcUndo_Remember(b->definitions,b->definitionBytes) || !TcUndo_Remember(b->nav,b->navBytes))return 0;
+ if((b->objectBytes && !TcUndo_Remember(b->objects,b->objectBytes)) ||
+    (b->definitionBytes && !TcUndo_Remember(b->definitions,b->definitionBytes)) ||
+    (b->navBytes && !TcUndo_Remember(b->nav,b->navBytes)))return 0;
  for(i=0;i<b->refs;i++)if(!TcUndo_Remember(b->part[i].part,0x10) || (b->part[i].node && !TcUndo_Remember(b->part[i].node,0x50)))return 0;
  return 1;
 }
