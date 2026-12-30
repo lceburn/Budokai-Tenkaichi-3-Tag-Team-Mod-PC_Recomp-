@@ -36,7 +36,7 @@ void TagOnlineMenu_Close(void);
 static char serverEntry[64];
 static u32 serverIp=0x7f000001,botLevels=0x55555;
 static s32 capacity=5,startingBots=2,serverMap=2;
-extern int TagNet_OpenDedicated(unsigned,unsigned,int,unsigned);
+extern int TagNet_OpenDedicated(unsigned,unsigned,int,unsigned,unsigned);
 extern unsigned TagNet_DedicatedFavorite(unsigned);
 static char *entry(void) {return connectRole==4?serverEntry:connectRole==0?hostPort:address;}
 static void formatIp(char *s) {
@@ -46,7 +46,7 @@ static void *duelArt,*selectArt,*chipPack,*stagePack,*faceData,*stageData;
 static MTexRes *background,*facePic,*stagePic;
 static MTexRes *musicArt[2];
 static s32 faceId=-1,stageId=-1;
-static s32 stageIds[128],stageCount,stageCursor;
+static s32 stageIds[128],stageCount,stageCursor,serverPicker;
 static TagNetStatus room;
 static TlTournament bracket;
 static char label[160],value[128];
@@ -119,6 +119,16 @@ static void stage_choices(void) {
         if(j==stageCount)stageIds[stageCount++]=id;
     }
     if(!stageCount)stageIds[stageCount++]=0;
+}
+/* Only stages verified through dedicated checkpoint admission. */
+static s32 dedicated_choices(s32 *out) {
+    s32 i,n=0;
+    for(i=0;i<stageCount;i++){
+        s32 id=stageIds[i];
+        if(id==0 || id==1 || id==2 || id==5)out[n++]=id;
+    }
+    if(!n){out[n++]=1;out[n++]=2;}
+    return n;
 }
 static void load_face(s32 id) {
     void *file;if(id==faceId)return;
@@ -193,13 +203,17 @@ static void remove_slot(s32 id) {
 }
 static void launchPreview(s32 role,s32 fighter,TsMember *member) {
     TlLoadout selected={0};s32 k;
-    u32 setup=role|((capacity==10)<<2)|((serverMap-1)<<3)|(startingBots<<4)|(botLevels<<8);
+    u32 setup=role|((capacity==10)<<2)|((serverMap==2)<<3)|(startingBots<<4)|(botLevels<<8);
     s32 result;
     if(member){
         selected.costume=member->color;
         for(k=0;k<8;k++)selected.items[k]=member->items.id[k];
     }
-    result=TagNet_OpenDedicated(serverIp,setup,fighter,(u32)&selected);
+    {
+        s32 maps[130];
+        maps[0]=serverMap;maps[1]=dedicated_choices(maps+2);
+        result=TagNet_OpenDedicated(serverIp,setup,fighter,(u32)&selected,(u32)maps);
+    }
     say(result==3?"Returned to dedicated lobby.":result==1?"Server started. Check the server console.":
         result==2?"That preview is already running.":"Cannot start engine/ServerPreview.exe.");
 }
@@ -249,7 +263,11 @@ static void activate(s32 id) {
         if(id==6)go(HOME,4);
     } else if(page==BOT_SETUP) {
         if(id==0){capacity=15-capacity;if(startingBots>capacity)startingBots=capacity;}
-        if(id==1)serverMap=3-serverMap;
+        if(id==1){
+            serverPicker=1;stageCount=dedicated_choices(stageIds);stageCursor=0;
+            for(i=0;i<stageCount;i++)if(stageIds[i]==serverMap){stageCursor=i;break;}
+            choice=stageIds[stageCursor];go(STAGE,100+stageCursor);
+        }
         if(id==2)startingBots=(startingBots+1)%(capacity+1);
         if(id>=3 && id<3+startingBots){
             s32 shift=2*(id-3);
@@ -312,6 +330,13 @@ static void activate(s32 id) {
     } else if(page==STAGE) {
         if(id>=100 && id<100+stageCount){stageCursor=id-100;choice=stageIds[stageCursor];return;}
         if(id==0 || id==1){stageCursor=Ps_Wrap(stageCursor+(id==0?-9:9),0,stageCount-1);focus=100+stageCursor;}
+        if(serverPicker){
+            if(id==4 || id==6){
+                if(id==4)serverMap=choice;
+                serverPicker=0;stage_choices();go(BOT_SETUP,1);
+            }
+            return;
+        }
         if(id==4 && room.host){c.stage=choice;commit(&c);select_room();}
         if(id==6)select_room();
     } else if(page==MUSIC) {
@@ -347,6 +372,7 @@ static void back(void) {
     else if(page==HOME)quit=1;
     else if(page==DEDICATED)go(HOME,4);
     else if(page==BOT_SETUP)go(DEDICATED,3);
+    else if(page==STAGE && serverPicker){serverPicker=0;stage_choices();go(BOT_SETUP,1);}
     else if(page==ADDRESS)go(connectRole==4?DEDICATED:HOME,connectRole==4?0:connectRole);
     else if(page==LEAVE)go(returnPage,15);
     else if(page==OPTIONS)go(GROUPS,group);
@@ -470,7 +496,7 @@ static void dedicated(void) {
     }else{
         heading("SERVER SETUP","SELECT A SETTING TO CYCLE IT   -   FREE FOR ALL");
         sprintf(s,"Fighters   %d",capacity);button(0,36,92,140,34,s,1);
-        sprintf(s,"Map   %d",serverMap);button(1,184,92,130,34,s,1);
+        name(1,serverMap,s,sizeof(s));button(1,184,92,130,34,s,1);
         sprintf(s,"Starting bots   %d",startingBots);button(2,322,92,154,34,s,1);
         for(i=0;i<startingBots;i++){
             sprintf(s,"Bot %d    %s",i+1,levels[(botLevels>>(2*i))&3]);
@@ -555,7 +581,7 @@ static void lobby(void) {
 }
 static void stages(void) {
     s32 i,start=(stageCursor/9)*9,last=start+9;if(last>stageCount)last=stageCount;
-    heading("CHOOSE STAGE",room.host?"SELECT A STAGE, THEN CONFIRM":"THE HOST CHOOSES THE BATTLEFIELD");load_stage(stageIds[stageCursor]);
+    heading("CHOOSE STAGE",(serverPicker||room.host)?"SELECT A STAGE, THEN CONFIRM":"THE HOST CHOOSES THE BATTLEFIELD");load_stage(stageIds[stageCursor]);
     plate(18,90,249,221,0,0);stage_preview(23,95,239,209);
     for(i=start;i<last;i++) {
         f32 x=279+73*((i-start)%3),y=91+70*((i-start)/3);MTexRes *pic=(MTexRes *)MPACK_AT(stagePack,stageIds[i]+1);
@@ -565,7 +591,7 @@ static void stages(void) {
     name(1,stageIds[stageCursor],label,sizeof(label));text(141,314,label,0.91f,246,1);
     name(1,choice,label,sizeof(label));left(18,340,"Selected:",0.52f,55,3);left(73,340,label,0.52f,410,1);
     button(0,279,309,57,28,"<",1);sprintf(label,"%d / %d",stageCursor/9+1,(stageCount+8)/9);text(383,314,label,0.7f,70,3);button(1,432,309,60,28,">",1);
-    button(4,143,365,170,34,"Confirm Stage",room.host);button(6,326,365,100,34,"Back",1);
+    button(4,143,365,170,34,"Confirm Stage",serverPicker||room.host);button(6,326,365,100,34,"Back",1);
 }
 static void music(void) {
     s32 i,start=(choice/8)*8,last=start+8;if(last>PortGame_MusicCount()+1)last=PortGame_MusicCount()+1;
@@ -716,7 +742,7 @@ void TagOnlineMenu_Open(void) {
     duelArt=Sprite_Unpack(MPACK_AT(gMenuArc5,1),NULL,NULL);
     background=(MTexRes *)MPACK_AT(duelArt,1);Res_RelocateOffsets(&background,background,background);
     icons=MPACK_AT(duelArt,24);Res_RelocateOffsets(&icons,icons,icons);IconWin_Init(MPACK_AT(duelArt,23),icons);IconWin_PortHideWords();IconWin_Open();
-    selectArt=Sprite_Unpack(MPACK_AT(gMenuArc5,2),NULL,NULL);chipPack=MPACK_AT(selectArt,45);stagePack=MPACK_AT(selectArt,46);stage_choices();
+    selectArt=Sprite_Unpack(MPACK_AT(gMenuArc5,2),NULL,NULL);chipPack=MPACK_AT(selectArt,45);stagePack=MPACK_AT(selectArt,46);serverPicker=0;stage_choices();
     for(i=0;i<2;i++){pic=(MTexRes *)MPACK_AT(selectArt,4-i);Res_RelocateOffsets(&pic,pic,pic);musicArt[i]=pic;}
     for(i=0;i<PortGame_CharacterCount() && i<(s32)((u32 *)chipPack)[0];i++)if(PortGame_IsCharacter(i)){pic=(MTexRes *)MPACK_AT(chipPack,i+1);Res_RelocateOffsets(&pic,pic,pic);}
     for(i=0;i<stageCount;i++){pic=(MTexRes *)MPACK_AT(stagePack,stageIds[i]+1);Res_RelocateOffsets(&pic,pic,pic);}

@@ -203,11 +203,11 @@ unsigned TagNet_DedicatedFavorite(unsigned ip) {
     else if(fscanf(f,"%u",&saved)!=1)saved=0;
     return fclose(f)==0?saved:0;
 }
-int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address) {
+int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address,unsigned mapAddress) {
 #ifdef _WIN32
     static HANDLE windows[2];
     HANDLE *running=&windows[(setup&3)!=0];
-    WCHAR path[MAX_PATH],command[MAX_PATH+192];
+    WCHAR path[MAX_PATH],command[MAX_PATH+768];
     STARTUPINFOW si={0};
     PROCESS_INFORMATION pi={0};
     if(phase!=1 || getenv("BT3_PERSISTENT_FFA"))return 0;
@@ -226,6 +226,16 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
     for(int i=0;i<8;i++)if((unsigned)items[i]>350)return 0;
     if(swprintf(command,MAX_PATH+192,L"\"%ls\" --lobby %u %u %d %d %d %d %d %d %d %d %d %d",
        path,ip,setup,fighter,pick->costume,items[0],items[1],items[2],items[3],items[4],items[5],items[6],items[7])<0)return 0;
+    if(!(setup&3)){
+        const int *maps=(const int *)(uintptr_t)mapAddress;
+        if(!maps || maps[1]<1 || maps[1]>128)return 0;
+        size_t offset=wcslen(command);
+        if(swprintf(command+offset,MAX_PATH+768-offset,L" --maps %d",maps[0])<0)return 0;
+        for(int i=0;i<maps[1];i++){
+            offset=wcslen(command);
+            if(swprintf(command+offset,MAX_PATH+768-offset,L",%d",maps[i+2])<0)return 0;
+        }
+    }
     si.cb=sizeof(si);
     HWND parent=NULL;
     if(setup&3){
