@@ -23,7 +23,7 @@ extern void IconWin_PortHideWords(void),Port_TagHudClear(void);
 extern void Port_TagMenuTrace(s32,s32,s32,s32,s32,s32);
 extern s32 gPortMenuMode;
 
-enum { HOME, ADDRESS, ROOM, RESERVED_FIGHTER_PAGE, STAGE, MUSIC, RULES, GROUPS, OPTIONS, LEAVE, PRESETS };
+enum { HOME, ADDRESS, ROOM, RESERVED_FIGHTER_PAGE, STAGE, MUSIC, RULES, GROUPS, OPTIONS, LEAVE, PRESETS, DEDICATED, BOT_SETUP };
 typedef struct OnlineButton {s32 id,enabled;f32 x,y,w,h;} OnlineButton;
 static OnlineButton buttons[80];
 static s32 buttonCount,focus,page,frames,previousPhase,choice,group,option,editValue;
@@ -33,7 +33,15 @@ static s32 noticeFrames;
 static s32 pendingPick=-1;
 void TagOnlineMenu_Open(void);
 void TagOnlineMenu_Close(void);
-static char *entry(void) {return connectRole==0?hostPort:address;}
+static char serverEntry[64];
+static u32 serverIp=0x7f000001,botLevels=0x55555;
+static s32 capacity=5,startingBots=2,serverMap=2;
+extern int TagNet_OpenDedicated(unsigned,unsigned,int,unsigned);
+extern unsigned TagNet_DedicatedFavorite(unsigned);
+static char *entry(void) {return connectRole==4?serverEntry:connectRole==0?hostPort:address;}
+static void formatIp(char *s) {
+    sprintf(s,"%d.%d.%d.%d",serverIp>>24,(serverIp>>16)&255,(serverIp>>8)&255,serverIp&255);
+}
 static void *duelArt,*selectArt,*chipPack,*stagePack,*faceData,*stageData;
 static MTexRes *background,*facePic,*stagePic;
 static MTexRes *musicArt[2];
@@ -183,7 +191,20 @@ static void remove_slot(s32 id) {
     }
     c.size[team]--;commit(&c);focus=team*5+(id%5<c.size[team]?id%5:c.size[team]-1);
 }
+static void launchPreview(s32 role,s32 fighter,TsMember *member) {
+    TlLoadout selected={0};s32 k;
+    u32 setup=role|((capacity==10)<<2)|((serverMap-1)<<3)|(startingBots<<4)|(botLevels<<8);
+    s32 result;
+    if(member){
+        selected.costume=member->color;
+        for(k=0;k<8;k++)selected.items[k]=member->items.id[k];
+    }
+    result=TagNet_OpenDedicated(serverIp,setup,fighter,(u32)&selected);
+    say(result==1?"Preview started. Check the separate console window.":
+        result==2?"That preview is already running.":"Cannot start engine/ServerPreview.exe.");
+}
 static void connect(void) {
+    char *address=entry();
     s32 ip[4]={0},port=7001,n=0,i,j=0,digits=0;char host[64];
     if(connectRole==0) {
         port=0;for(i=0;hostPort[i]>='0'&&hostPort[i]<='9';i++)port=port*10+hostPort[i]-'0';
@@ -200,23 +221,49 @@ static void connect(void) {
     }
     if(n!=3 || !digits || (address[i] && address[i]!=':')){say("Enter the host's IPv4 address, such as 192.168.1.5:7001");return;}
     for(n=0;n<4;n++)if(ip[n]>255){say("Each part of the address must be between 0 and 255.");return;}
+    if(connectRole==4){
+        if(j || !(ip[0]==127 || ip[0]==10 || (ip[0]==192 && ip[1]==168) ||
+            (ip[0]==172 && ip[1]>=16 && ip[1]<=31) || (ip[0]==100 && ip[1]>=64 && ip[1]<=127))){
+            say("Enter a private LAN or VPN address without a port.");return;
+        }
+        serverIp=((u32)ip[0]<<24)|(ip[1]<<16)|(ip[2]<<8)|ip[3];go(DEDICATED,0);return;
+    }
     if(j){port=0;for(i=j+1;address[i]>='0'&&address[i]<='9';i++){port=port*10+address[i]-'0';if(port>65535)break;}
         if(address[i] || i==j+1 || port<1024 || port>65535){say("Use a port between 1024 and 65535.");return;}}
-    sprintf(host,"%d.%d.%d.%d",ip[0],ip[1],ip[2],ip[3]);TagNet_Start(connectRole,host,port);go(HOME,connectRole);
+    sprintf(host,"%d.%d.%d.%d",ip[0],ip[1],ip[2],ip[3]);TagNet_Start(connectRole,host,port);go(connectRole==4?DEDICATED:HOME,connectRole==4?0:connectRole);
 }
 static void activate(s32 id) {
     TagNetConfig c=room.config;s32 n,i,k,team;
     if(page==HOME) {
         if(id==0){connectRole=0;go(ADDRESS,14);}
         if(id==1 || id==2){connectRole=id;go(ADDRESS,0);}
+        if(id==4)go(DEDICATED,0);
         if(id==3)quit=1;
+    } else if(page==DEDICATED) {
+        if(id==0){formatIp(serverEntry);connectRole=4;go(ADDRESS,14);}
+        if(id==1)say(TagNet_DedicatedFavorite(serverIp)?"Favorite address saved.":"Cannot save address.");
+        if(id==2){u32 saved=TagNet_DedicatedFavorite(0);if(saved)serverIp=saved;else say("No saved address yet.");}
+        if(id==3)go(BOT_SETUP,0);
+        if(id==4)pendingPick=-2;
+        if(id==5)launchPreview(2,0,NULL);
+        if(id==6)go(HOME,4);
+    } else if(page==BOT_SETUP) {
+        if(id==0){capacity=15-capacity;if(startingBots>capacity)startingBots=capacity;}
+        if(id==1)serverMap=3-serverMap;
+        if(id==2)startingBots=(startingBots+1)%(capacity+1);
+        if(id>=3 && id<3+startingBots){
+            s32 shift=2*(id-3);
+            botLevels=(botLevels&~(3u<<shift))|((((botLevels>>shift)+1)&3)<<shift);
+        }
+        if(id==13)launchPreview(0,0,NULL);
+        if(id==14)go(DEDICATED,3);
     } else if(page==ADDRESS) {
         static char keys[]="123456789.0:";char *a=entry();n=Ps_Len(a);
         if(id<12 && n<(connectRole?60:5) && (connectRole || (id!=9&&id!=11))){a[n]=keys[id];a[n+1]=0;}
         if(id==12 && n)a[n-1]=0;
         if(id==13)a[0]=0;
         if(id==14)connect();
-        if(id==15)go(HOME,connectRole);
+        if(id==15)go(connectRole==4?DEDICATED:HOME,connectRole==4?0:connectRole);
     } else if(page==ROOM) {
         if(id<10) {
             team=id/5;i=(team?c.size[0]:0)+id%5;
@@ -298,7 +345,9 @@ static void back(void) {
     }
     if(page==ROOM){returnPage=ROOM;go(LEAVE,1);}
     else if(page==HOME)quit=1;
-    else if(page==ADDRESS)go(HOME,connectRole);
+    else if(page==DEDICATED)go(HOME,4);
+    else if(page==BOT_SETUP)go(DEDICATED,3);
+    else if(page==ADDRESS)go(connectRole==4?DEDICATED:HOME,connectRole==4?0:connectRole);
     else if(page==LEAVE)go(returnPage,15);
     else if(page==OPTIONS)go(GROUPS,group);
     else if(page==GROUPS)go(RULES,2);
@@ -317,7 +366,7 @@ static void input(void) {
             char *a=entry();s32 len=Ps_Len(a);
             if(((ch>='0'&&ch<='9')||(connectRole&&(ch=='.'||ch==':')))&&len<(connectRole?60:5)){a[len]=ch;a[len+1]=0;}
             else if(ch==8&&len)a[len-1]=0;
-            else if(ch==13)connect();else if(ch==27)go(HOME,connectRole);
+            else if(ch==13)connect();else if(ch==27)go(connectRole==4?DEDICATED:HOME,connectRole==4?0:connectRole);
         }
     }
     if(p&PADG_TRIANGLE){back();return;}
@@ -402,17 +451,43 @@ static void home(void) {
     button(1,190,181,294,63,"Join a Room",1);left(209,223,"Enter the host address and choose your fighter.",0.58f,258,2);
     if(!TagNet_IsParty()){button(2,190,260,294,63,"Watch a Room",1);left(209,302,"Follow any fighter or use the free camera.",0.58f,258,2);}
     else {left(209,277,"Practice together between matches.",0.67f,258,3);left(209,304,"Take a player slot at team setup, or watch.",0.58f,258,2);}
-    button(3,190,343,140,30,"Back",1);
-    text(256,386,"Players and spectators can switch places in the room.",0.65f,468,3);
+    button(4,190,333,294,30,"Dedicated Server (Preview)",1);
+    button(3,24,363,140,30,"Back",1);
+    text(328,378,"Private LAN / VPN only for the server preview.",0.58f,300,3);
+}
+static void dedicated(void) {
+    char s[80],ip[32];s32 i;
+    static char levels[][20]={"Easy","Normal","Hard","No action / Idle"};
+    if(page==DEDICATED){
+        heading("DEDICATED SERVER","PRIVATE LAN / VPN   -   TCP 19358");
+        formatIp(ip);sprintf(s,"Server IP    %s",ip);button(0,48,96,416,36,s,1);
+        button(1,48,140,204,30,"Save favorite",1);button(2,260,140,204,30,"Load favorite",1);
+        button(3,48,186,416,40,"Set up a server",1);
+        button(4,48,234,416,40,"Join  -  Choose fighter",1);
+        button(5,48,282,416,40,"Spectate",1);
+        text(256,333,"Use your own LAN IP to host. Choose your fighter to join.",.61f,435,3);
+        button(6,48,361,136,30,"Back",1);
+    }else{
+        heading("SERVER SETUP","SELECT A SETTING TO CYCLE IT   -   FREE FOR ALL");
+        sprintf(s,"Fighters   %d",capacity);button(0,36,92,140,34,s,1);
+        sprintf(s,"Map   %d",serverMap);button(1,184,92,130,34,s,1);
+        sprintf(s,"Starting bots   %d",startingBots);button(2,322,92,154,34,s,1);
+        for(i=0;i<startingBots;i++){
+            sprintf(s,"Bot %d    %s",i+1,levels[(botLevels>>(2*i))&3]);
+            button(3+i,36+224*(i%2),138+37*(i/2),216,32,s,1);
+        }
+        text(256,330,"Idle bots stay on the field. Empty slots are hidden.",.62f,435,3);
+        button(14,36,357,140,33,"Back",1);button(13,184,357,292,33,"Start server",1);
+    }
 }
 static void connection(void) {
     s32 i;static char *keys[]={"1","2","3","4","5","6","7","8","9",".","0",":"};
-    heading(connectRole==0?"HOST A ROOM":connectRole==2?"WATCH A ROOM":"JOIN A ROOM",connectRole==0?"CONNECTION PORT":"HOST ADDRESS");
+    heading(connectRole==4?"SERVER ADDRESS":connectRole==0?"HOST A ROOM":connectRole==2?"WATCH A ROOM":"JOIN A ROOM",connectRole==0?"CONNECTION PORT":"HOST ADDRESS");
     plate(36,87,440,45,1,0);text(256,96,entry()[0]?entry():"Type here or use the keypad",1.0f,415,1);
     for(i=0;i<12;i++)button(i,144+76*(i%3),151+39*(i/3),70,33,keys[i],connectRole || (i!=9&&i!=11));
     button(12,48,318,113,31,"Delete",1);button(13,171,318,113,31,"Clear",1);
-    button(14,294,318,170,31,connectRole==0?"Open Room":connectRole==2?"Spectate":"Connect",1);button(15,48,360,113,30,"Back",1);
-    text(319,367,connectRole?"Example  192.168.1.5:7001":"Default port  7001",0.67f,282,3);
+    button(14,294,318,170,31,connectRole==4?"Use address":connectRole==0?"Open Room":connectRole==2?"Spectate":"Connect",1);button(15,48,360,113,30,"Back",1);
+    text(319,367,connectRole==4?"Example  192.168.1.5":connectRole?"Example  192.168.1.5:7001":"Default port  7001",0.67f,282,3);
 }
 static void lobby(void) {
     TagNetConfig *c=&room.config;s32 team,j,i,p,readyCount=0,squad;f32 x,y;
@@ -623,7 +698,7 @@ static void draw(void) {
         text(256,260,"The match starts after every player verifies the files.",.7f,450,3);
     }
     else if(room.phase==3){heading("GET READY","EVERYONE IS READY - LOADING THE BATTLE");load_stage(room.config.stage);stage_preview(72,100,368,275);}
-    else if(page==HOME)home();else if(page==ADDRESS)connection();else if(page==ROOM)lobby();
+    else if(page==DEDICATED||page==BOT_SETUP)dedicated();else if(page==HOME)home();else if(page==ADDRESS)connection();else if(page==ROOM)lobby();
     else if(page==STAGE)stages();else if(page==MUSIC)music();
     else if(page==RULES)rules();else if(page==GROUPS)groups();else if(page==OPTIONS)options();else if(page==PRESETS)presets();
     else {heading("LEAVE THIS ROOM?",room.host?"HOST LEAVING WILL CLOSE THE ROOM FOR EVERYONE":"YOU CAN JOIN AGAIN BEFORE THE NEXT MATCH");button(0,66,200,183,47,"Leave Room",1);button(1,263,200,183,47,"Keep Playing",1);}
@@ -660,7 +735,21 @@ s32 TagOnlineMenu_Frame(void) {
 
     draw();ColorFade_Draw();File_Stub264D90();Gfx_EndFrame(1);Dma_Flush();frames++;
     Port_TagMenuTrace(81,page,focus,room.phase,room.role,room.config.revision);
-    if(pendingPick>=0) {
+    if(pendingPick==-2) {
+        TsMember member;s32 level=0,accepted,index;
+        pendingPick=-1;memset(&member,0,sizeof(member));
+        TagOnlineMenu_Close();accepted=TeamSel_PickOnline(&member,0,&level,-1);
+        TagOnlineMenu_Open();TagNet_Status(&room);previousPhase=room.phase;
+        if(room.phase==1){
+            go(DEDICATED,4);
+            if(accepted){
+                index=PortWarriors_LocalIndex(member.chara);
+                if(index>=0 && index<PORT_WARRIOR_PLAYABLE_MAX)launchPreview(1,index,&member);
+                else if(member.chara>=0 && member.chara<250)launchPreview(1,-1-member.chara,&member);
+                else say("Choose a stock fighter or a saved base form.");
+            }
+        }
+    }else if(pendingPick>=0) {
         TagNetConfig c=room.config;TsMember member;TagNetStatus after;
         s32 id=pendingPick,k,level=c.cpuLevel[id]<0?c.cpu:c.cpuLevel[id],accepted,oldFocus=focus;
         pendingPick=-1;memset(&member,0,sizeof(member));member.chara=room.customLocal[id]>=0?PortWarriors_LocalCharacter(room.customLocal[id]):c.chara[id];member.color=c.costume[id];

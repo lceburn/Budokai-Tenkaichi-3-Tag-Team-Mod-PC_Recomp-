@@ -193,6 +193,48 @@ static int enabled=-1,nativeMenu;
 int TagNet_Enabled(void) { if(enabled<0)enabled=getenv("BT3_TAG_ONLINE")!=NULL;return enabled; }
 void TagNet_Enable(int on) { enabled=on!=0; }
 void TagNet_Party(int on) {partyEnabled=on!=0;}
+unsigned TagNet_DedicatedFavorite(unsigned ip) {
+    const char *root=getenv("BT3_SAVES");
+    char file[1024]; unsigned saved=0;
+    if(snprintf(file,sizeof(file),"%s/dedicated-favorite.txt",root?root:"saves")>=sizeof(file))return 0;
+    FILE *f=fopen(file,ip?"w":"r");
+    if(!f)return 0;
+    if(ip){if(fprintf(f,"%u\n",ip)>0)saved=ip;}
+    else if(fscanf(f,"%u",&saved)!=1)saved=0;
+    return fclose(f)==0?saved:0;
+}
+int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address) {
+#ifdef _WIN32
+    static HANDLE windows[2];
+    HANDLE *running=&windows[(setup&3)!=0];
+    WCHAR path[MAX_PATH],command[MAX_PATH+192];
+    STARTUPINFOW si={0};
+    PROCESS_INFORMATION pi={0};
+    if(phase!=1 || getenv("BT3_PERSISTENT_FFA"))return 0;
+    if(*running){
+        if(WaitForSingleObject(*running,0)!=WAIT_OBJECT_0)return 2;
+        CloseHandle(*running);*running=NULL;
+    }
+    DWORD len=GetModuleFileNameW(NULL,path,MAX_PATH);
+    if(!len || len>=MAX_PATH)return 0;
+    WCHAR *leaf=wcsrchr(path,L'\\');
+    if(!leaf || leaf-path+1+sizeof(L"ServerPreview.exe")/sizeof(WCHAR)>MAX_PATH)return 0;
+    wcscpy(leaf+1,L"ServerPreview.exe");
+    const TlLoadout *pick=(const TlLoadout *)(uintptr_t)address;
+    if(!pick || (unsigned)pick->costume>=4)return 0;
+    const int *items=pick->items;
+    for(int i=0;i<8;i++)if((unsigned)items[i]>350)return 0;
+    if(swprintf(command,MAX_PATH+192,L"\"%ls\" --lobby %u %u %d %d %d %d %d %d %d %d %d %d",
+       path,ip,setup,fighter,pick->costume,items[0],items[1],items[2],items[3],items[4],items[5],items[6],items[7])<0)return 0;
+    si.cb=sizeof(si);
+    if(!CreateProcessW(path,command,NULL,NULL,FALSE,CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi))return 0;
+    CloseHandle(pi.hThread);*running=pi.hProcess;
+    fprintf(stderr,"Dedicated preview started pid=%lu\n",(unsigned long)pi.dwProcessId);
+    return 1;
+#else
+    return 0;
+#endif
+}
 int TagNet_IsParty(void) {if(partyEnabled<0)partyEnabled=getenv("BT3_TAG_PARTY")!=NULL;return partyEnabled;}
 int TagNet_IsPractice(void) {return TagNet_IsParty() && config.practice && phase>=3 && phase<=4;}
 int TagNet_Observer(void) {
