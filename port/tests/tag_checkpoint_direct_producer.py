@@ -451,6 +451,13 @@ def run_session(a,retry=False):
   assert a.manual_seat and not a.preview_server and sys.platform=='win32'
   import msvcrt
   cmd+=['--preview-role',a.preview_role]
+  if a.preview_role=='host':cmd+=['--paced']
+  else:
+   cmd+=['--client-env','watch0:BT3_FFA_LEAVE_FILE='+str(session/'stop.request')]
+   if os.environ.get('FFA_PARENT_WINDOW'):
+    cmd+=['--client-env','watch0:BT3_FFA_PARENT='+os.environ['FFA_PARENT_WINDOW']]
+   if getattr(sys,'frozen',False) or os.environ.get('BT3_FFA_TEST_SETTINGS'):
+    cmd+=['--client-env','watch0:BT3_FFA_LOCAL_SETTINGS='+str(path)]
   cmd+=['--env','BT3_PERSISTENT_FFA=1','--env','BT3_CHECKPOINT_PRELOAD_QUEUE=1']
   if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_STOCK_R3_TEST')=='1':
    cmd+=['--env','BT3_DEMO_FULL_ONLY=1']
@@ -529,7 +536,7 @@ def run_session(a,retry=False):
     cmd.remove('--lag')
     cmd+=['--env','BT3_RELAY_RESPONSIVE=1','--client-env','watch0:BT3_RELAY_TIMING=1']
     if a.view_pacing=='tight':cmd+=['--client-env','watch0:BT3_RELAY_TIGHT_VIEW=1']
-   lead=a.pad_lead or (24 if a.stress_lag else 16)
+   lead=a.pad_lead or (24 if a.stress_lag else 12 if a.preview_role else 16)
    cmd+=['--client-env',f'watch0:BT3_CHECKPOINT_PAD_LEAD={lead}']
    if a.motion_probe:cmd+=['--env','BT3_CHECKPOINT_MOTION_PROBE=1']
    if a.pad_probe:
@@ -767,7 +774,8 @@ def run_session(a,retry=False):
   cmd+=['--edit-demo-copy',str(a.edit_demo_copy.resolve())]
  (out/'command.json').write_text(json.dumps(cmd,indent=2)+'\n')
  with logpath.open('w') as log:
-  proc=subprocess.Popen(cmd,cwd=root,stdout=log,stderr=subprocess.STDOUT)
+  proc=subprocess.Popen(cmd,cwd=root,stdout=log,stderr=subprocess.STDOUT,
+                        creationflags=subprocess.CREATE_NO_WINDOW if os.environ.get('FFA_PARENT_WINDOW') and sys.platform=='win32' else 0)
   try:
    startup_deadline=time.monotonic()+(650 if a.preview_role else 60)
    deadline=time.monotonic()+700;last=None;report=None;compared=False;announced=False
@@ -783,7 +791,7 @@ def run_session(a,retry=False):
         raise RejectedJoin(str(logpath))
       raise RuntimeError('Preview stopped. Check '+str(logpath))
      server=a.preview_role=='host'
-     while sys.stdin.isatty() and msvcrt.kbhit():
+     while (sys.stdin and sys.stdin.isatty()) and msvcrt.kbhit():
       key=msvcrt.getwch()
       if key in ('\0','\xe0'):
        msvcrt.getwch()
@@ -827,7 +835,7 @@ def run_session(a,retry=False):
      if opened is None:
       opened=time.monotonic()
       print('Battle running. Press J to join within 30 seconds or Q to stop.',flush=True)
-     key=msvcrt.getwch().lower() if sys.stdin.isatty() and msvcrt.kbhit() else ''
+     key=msvcrt.getwch().lower() if (sys.stdin and sys.stdin.isatty()) and msvcrt.kbhit() else ''
      if key=='q' or time.monotonic()-opened>=30:
       print('Closing local server.',flush=True)
       return

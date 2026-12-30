@@ -119,7 +119,10 @@ void TagOnline_TestTick(void) {
                     Vec4 p=((BtlMovePose *)&BtlChar_Get(i)->pose)->pos;
                     Vec4 q=((BtlMovePose *)&BtlChar_Get(target)->pose)->pos;
                     f32 x=p.x-q.x,y=p.y-q.y,z=p.z-q.z;
-                    nearTarget=x*x+y*y+z*z<25.0f*25.0f;
+                    {
+                        f32 d=x*x+y*y+z*z;
+                        nearTarget=d<625.0f?1:d<6400.0f?2:3;
+                    }
                 }
                 TagNet_FfaClose(TagTeam_InputPlayer(i),nearTarget);
             }

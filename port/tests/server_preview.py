@@ -33,6 +33,11 @@ def main():
     stage=2
     if lobby:
         ip,choice,index,stage,bots=lobby_options(sys.argv[2:5])
+        if len(sys.argv)==16 and sys.argv[-2]=='--embed' and choice in ('2','4'):
+            handle,pid=map(int,sys.argv.pop().split(','))
+            sys.argv.pop()
+            if not (0<handle<2**64 and 0<pid<2**32):raise ValueError('Invalid lobby window')
+            os.environ['FFA_PARENT_WINDOW']=f'{handle},{pid}'
         loadout=list(map(int,sys.argv[5:]))
         if loadout and (len(loadout)!=9 or not 0<=loadout[0]<4 or any(not 0<=v<=350 for v in loadout[1:])):
             raise ValueError('Invalid costume or equipment.')
@@ -88,5 +93,5 @@ if __name__=='__main__':
         main()
     except Exception as error:
         print('Preview stopped.',error)
-        if sys.stdin.isatty():input('Press Enter to close.')
+        if sys.stdin and sys.stdin.isatty():input('Press Enter to close.')
         raise

@@ -2567,6 +2567,11 @@ SDL_Window *GsDraw_WindowCreate(int opengl) {
         fprintf(stderr, "bt3: BT3_DISPLAY=%d: there are %d displays\n", pick, count);
     }
     SDL_SetBooleanProperty(props, SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN, sFullscreen);
+    if(getenv("BT3_FFA_PARENT")){
+        sFullscreen=0;
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_FULLSCREEN_BOOLEAN,false);
+        SDL_SetBooleanProperty(props,SDL_PROP_WINDOW_CREATE_HIDDEN_BOOLEAN,true);
+    }
     sWindow = SDL_CreateWindowWithProperties(props);
     SDL_DestroyProperties(props);
     SDL_free(displays);
@@ -2574,6 +2579,10 @@ SDL_Window *GsDraw_WindowCreate(int opengl) {
         SDL_SetWindowSize(sWindow, (int)((float)h * want + 0.5f), h); /* (the height BT3_WINDOW asked for, at the picture's shape) */
     }
     fprintf(stderr, "bt3: internal resolution %dx (%d x %d)\n", gsScale, 512 * gsScale, 448 * gsScale);
+    if(sWindow && getenv("BT3_FFA_PARENT")){
+        extern int TagNet_AttachWindow(SDL_Window *);
+        if(!TagNet_AttachWindow(sWindow)){SDL_DestroyWindow(sWindow);sWindow=NULL;}
+    }
     return sWindow;
 }
 

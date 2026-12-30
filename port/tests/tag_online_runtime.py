@@ -304,11 +304,19 @@ def spawn(name):
         client,setting=item.split(':',1)
         if client==name:
             key,value=setting.split('=',1);assert re.fullmatch(r'[A-Za-z0-9_]+',key);settings+=key+'='+str(int(value))+'\n'
+    if a.preview_role=='player' and name=='watch0' and e.get('BT3_FFA_LOCAL_SETTINGS'):
+        original=pathlib.Path(e['BT3_FFA_LOCAL_SETTINGS'])
+        if original.is_file():
+            fixed={line.partition('=')[0] for line in settings.splitlines()}
+            settings+=''.join(line+'\n' for line in original.read_text(encoding='utf-8-sig',errors='replace').splitlines()
+                              if '=' in line and line.partition('=')[0].strip() not in fixed)
     pathlib.Path(e['BT3_SETTINGS']).write_text(settings)
     # Real hosts run at display speed. An uncapped headless host otherwise
     # creates replay history as quickly as a replacement can consume it.
     if name=='host' and (a.rejoin or a.late_join):e['BT3_PACED']='1'
     if a.gpu_client==name:e['BT3_GS']='gpu'
+    if a.preview_role=='player' and name=='watch0' and e.get('BT3_FFA_PARENT'):
+        e.pop('BT3_NOSOUND',None)
     if a.capture_ms and (not a.gpu_client or a.gpu_client==name):e['BT3_UI_SHOT_MS']=str(a.capture_ms)+':'+(out/(name+'.ppm')).relative_to(root).as_posix()
     pathlib.Path(e['BT3_SAVES']).mkdir(exist_ok=True)
     if name=='guest' and a.load_delay:e['BT3_TAG_TEST_LOAD_DELAY_MS']=str(a.load_delay)

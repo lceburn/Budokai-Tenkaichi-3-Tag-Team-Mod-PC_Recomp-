@@ -750,6 +750,28 @@ unsigned TagNet_DedicatedFavorite(unsigned ip) {
     else if(fscanf(f,"%u",&saved)!=1)saved=0;
     return fclose(f)==0?saved:0;
 }
+int TagNet_AttachWindow(SDL_Window *window){
+#ifdef _WIN32
+    const char *arg=getenv("BT3_FFA_PARENT");
+    unsigned long long handle;unsigned long pid;DWORD owner=0;
+    if(!arg || sscanf(arg,"%llu,%lu",&handle,&pid)!=2)return 0;
+    HWND parent=(HWND)(uintptr_t)handle;
+    HWND view=SDL_GetPointerProperty(SDL_GetWindowProperties(window),SDL_PROP_WINDOW_WIN32_HWND_POINTER,NULL);
+    RECT rect;
+    if(!view || !GetWindowThreadProcessId(parent,&owner) || owner!=pid || !GetClientRect(parent,&rect))return 0;
+    LONG_PTR style=GetWindowLongPtrW(view,GWL_STYLE);
+    SetWindowLongPtrW(view,GWL_STYLE,(style&~(WS_POPUP|WS_OVERLAPPEDWINDOW))|WS_CHILD);
+    SetParent(view,parent);
+    if(GetParent(view)!=parent)return 0;
+    SetWindowPos(view,HWND_TOP,0,0,rect.right,rect.bottom,SWP_FRAMECHANGED);
+    SDL_ShowWindow(window);
+    SetFocus(view);
+    fprintf(stderr,"FFA embedded client %ld x %ld\n",rect.right,rect.bottom);
+    return 1;
+#else
+    return 0;
+#endif
+}
 int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address) {
 #ifdef _WIN32
     static HANDLE windows[2];
@@ -815,7 +837,7 @@ void TagNet_ReturnPractice(void) {SDL_LockSpinlock(&uiLock);pendingPractice=1;SD
 int TagNet_PracticeEnding(void) {return TagNet_IsPractice() && practiceEnd && frame>=practiceEnd;}
 void TagNet_PracticeUi(unsigned address) {
     TagPracticeUi ui;memset(&ui,0,sizeof(ui));
-    ui.visible=TagNet_IsPractice() && !host && practiceMenu;ui.host=host;ui.choice=practiceChoice;ui.role=role;
+    ui.visible=(TagNet_IsPractice() || TagNet_PersistentFfa()) && !host && practiceMenu;ui.host=host;ui.choice=practiceChoice;ui.role=role;
     practice_state(&ui.lobby,frame);
     {int i;for(i=0;i<TL_MEMBERS;i++){ui.lobby.members[i].wins=partyRoom.members[i].wins;ui.lobby.members[i].losses=partyRoom.members[i].losses;ui.lobby.members[i].draws=partyRoom.members[i].draws;}}
     memcpy((void *)(uintptr_t)address,&ui,sizeof(ui));
@@ -1810,14 +1832,37 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
     if(!(mask&(1u<<slot))){pad[16]=0xfa;pad[17]=0xce;return;}
     unsigned level=levels[slot];
     if(level==3)return; /* idle opponent remains present */
-    /* Preserve the two original producers' cadence on normal. */
-    unsigned period=level==0?270:level==1?180:135;
-    unsigned step=(elapsed+(slot%2)*90+(slot/2)*37)%period;
-    if(step>=8 && step<32)pad[4]=slot%2?224:32;
-    int close=meleeOnly || (level==2 && previewClose[slot]);
-    if(step>=40 && step<46)pad[1]&=close?~0x80:~0x10;
-    if(step>=100 && step<106)pad[1]&=(level==2 && !close)?~0x10:~0x80;
-    if(step==40 && !close)fprintf(stderr,"FFA bot shot slot=%d at=%u\n",slot,at);
+    /* Only the input producer decides. Replays consume the recorded pad,
+       never the AI's observations or the battle RNG. */
+    typedef struct { unsigned until,release,last,seed; int range,button,forward; } Bot;
+    static Bot brains[10];
+    Bot *b=&brains[slot];
+    int range=previewClose[slot];
+    if(!range){memset(b,0,sizeof *b);return;}
+    if(at<b->last || at-b->last>30)memset(b,0,sizeof *b);
+    b->last=at;
+    if(at>=b->until || b->range!=range){
+        unsigned recovery=level==0?32:level==1?16:7;
+        if(!b->seed)b->seed=0x92bd123u+slot*31337u+at;
+        b->seed=b->seed*1664525u+1013904223u;
+        unsigned choice=(b->seed>>16)%100;
+        b->button=0;b->forward=0;b->range=range;
+        unsigned duration=6;
+        if(range==1){
+            if(choice<12+level*8){b->button=0x20;duration=14;}
+            else {b->button=0x80;duration=choice>88?20:4;}
+        }else if(meleeOnly || choice<(range==3?65:49)){
+            b->forward=1;b->button=0x40;duration=range==3?24:12;
+        }else{
+            b->button=0x10;duration=choice>85?24:6;
+            fprintf(stderr,"FFA bot shot slot=%d at=%u\n",slot,at);
+        }
+        b->release=at+duration;b->until=b->release+recovery+(b->seed>>28);
+    }
+    if(at<b->release){
+        if(b->forward)pad[5]=32;
+        if(!meleeOnly || b->button!=0x10)pad[1]&=~b->button;
+    }
 }
 int TagNet_FfaVacant(int slot){
     unsigned char pad[PAD];
@@ -3021,6 +3066,27 @@ void TagNet_Tick(unsigned blank) {
                 if(!checkpoint_proof_wait(at,frame-1) || peers[0].feedHead<=at ||
                    peers[0].feedHead-at>LJ_MAX_LEAD || SDL_GetTicks()-checkpointObserverHeadAt>1000){
                     checkpoint_observer_abort();return;
+                }
+            }
+        }
+        if(TagNet_PersistentFfa() && getenv("BT3_FFA_LEAVE_FILE")){
+            unsigned char local[PAD];
+            if(Port_PadRead(0,local)){
+                unsigned buttons=(~(local[0]|local[1]<<8))&65535;
+                if(local[5]<64)buttons|=16;
+                if(local[5]>192)buttons|=64;
+                unsigned edge=buttons&~practiceButtons;
+                practiceButtons=buttons;
+                if(edge&8){practiceMenu=!practiceMenu;practiceChoice=0;}
+                else if(practiceMenu){
+                    if(edge&0x50)practiceChoice^=1;
+                    if(edge&0x1000)practiceMenu=0;
+                    if(edge&0x4000){
+                        if(practiceChoice){
+                            FILE *quit=fopen(getenv("BT3_FFA_LEAVE_FILE"),"wb");
+                            if(quit)fclose(quit);
+                        }else practiceMenu=0;
+                    }
                 }
             }
         }
