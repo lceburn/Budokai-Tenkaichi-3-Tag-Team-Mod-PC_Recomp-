@@ -227,9 +227,44 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
     if(swprintf(command,MAX_PATH+192,L"\"%ls\" --lobby %u %u %d %d %d %d %d %d %d %d %d %d",
        path,ip,setup,fighter,pick->costume,items[0],items[1],items[2],items[3],items[4],items[5],items[6],items[7])<0)return 0;
     si.cb=sizeof(si);
-    if(!CreateProcessW(path,command,NULL,NULL,FALSE,CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi))return 0;
+    HWND parent=NULL;
+    if(setup&3){
+        extern SDL_Window *GsDraw_Window(void);
+        SDL_Window *window=GsDraw_Window();
+        if(!window)return 0;
+        parent=SDL_GetPointerProperty(SDL_GetWindowProperties(window),SDL_PROP_WINDOW_WIN32_HWND_POINTER,NULL);
+        if(!parent)return 0;
+        size_t offset=wcslen(command);
+        if(swprintf(command+offset,MAX_PATH+192-offset,L" --embed %llu,%lu",
+           (unsigned long long)(uintptr_t)parent,GetCurrentProcessId())<0)return 0;
+    }
+    if(!CreateProcessW(path,command,NULL,NULL,FALSE,parent?CREATE_NO_WINDOW:CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi))return 0;
     CloseHandle(pi.hThread);*running=pi.hProcess;
     fprintf(stderr,"Dedicated preview started pid=%lu\n",(unsigned long)pi.dwProcessId);
+    if(parent){
+        /* Keep the lobby alive, but don't let gamepad presses navigate it
+           underneath the dedicated match. Pump Windows during the handoff. */
+        while(MsgWaitForMultipleObjects(1,running,FALSE,100,QS_ALLINPUT)!=WAIT_OBJECT_0){
+            MSG msg;
+            while(PeekMessageW(&msg,NULL,0,0,PM_REMOVE)){
+                if(msg.message==WM_QUIT){PostQuitMessage((int)msg.wParam);return 0;}
+                TranslateMessage(&msg);DispatchMessageW(&msg);
+            }
+            if(!IsWindow(parent))return 0;
+            HWND view=GetWindow(parent,GW_CHILD);
+            if(view){
+                RECT client,child;
+                if(GetClientRect(parent,&client) && GetClientRect(view,&child) &&
+                   (child.right!=client.right || child.bottom!=client.bottom) && client.right && client.bottom)
+                    SetWindowPos(view,NULL,0,0,client.right,client.bottom,SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
+            }
+        }
+        DWORD code=1;GetExitCodeProcess(*running,&code);
+        CloseHandle(*running);*running=NULL;
+        SetFocus(parent);
+        SDL_PumpEvents();
+        return code==0?3:0;
+    }
     return 1;
 #else
     return 0;

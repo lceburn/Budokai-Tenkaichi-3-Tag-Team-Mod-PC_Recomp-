@@ -200,7 +200,7 @@ static void launchPreview(s32 role,s32 fighter,TsMember *member) {
         for(k=0;k<8;k++)selected.items[k]=member->items.id[k];
     }
     result=TagNet_OpenDedicated(serverIp,setup,fighter,(u32)&selected);
-    say(result==1?"Preview started. Check the separate console window.":
+    say(result==3?"Returned to dedicated lobby.":result==1?"Server started. Check the server console.":
         result==2?"That preview is already running.":"Cannot start engine/ServerPreview.exe.");
 }
 static void connect(void) {
