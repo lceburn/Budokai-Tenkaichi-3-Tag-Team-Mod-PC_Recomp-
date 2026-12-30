@@ -525,6 +525,8 @@ static void pads_refresh(void) {
 
 static SDL_Gamepad *pad_of(int player) {
     int slot = sPadSlot[player], k;
+    extern int TagNet_PreviewFocus(void);
+    if(!sTestPad && !TagNet_PreviewFocus())return NULL;
     if(sSeatsActive) return pad_id(sSeats.device[player]);
     if (slot < 0 || slot >= sIdCount) {
         return NULL;

@@ -317,6 +317,7 @@ def spawn(name):
     if a.gpu_client==name:e['BT3_GS']='gpu'
     if a.preview_role=='player' and name=='watch0' and e.get('BT3_FFA_PARENT'):
         e.pop('BT3_NOSOUND',None)
+        e['SDL_JOYSTICK_ALLOW_BACKGROUND_EVENTS']='1'
     if a.capture_ms and (not a.gpu_client or a.gpu_client==name):e['BT3_UI_SHOT_MS']=str(a.capture_ms)+':'+(out/(name+'.ppm')).relative_to(root).as_posix()
     pathlib.Path(e['BT3_SAVES']).mkdir(exist_ok=True)
     if name=='guest' and a.load_delay:e['BT3_TAG_TEST_LOAD_DELAY_MS']=str(a.load_delay)

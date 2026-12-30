@@ -19,6 +19,16 @@ def lobby_options(argv):
             selection,1+((setup>>3)&1),[levels[(setup>>(8+2*i))&3] for i in range(count)])
 
 
+# Keep in sync with dedicated_choices in tag_online_menu.c.
+PREVIEW_MAPS=(0,1,2,5)
+
+def map_options(encoded):
+    stage,*maps=map(int,encoded.split(','))
+    if not maps or stage not in maps or len(set(maps))!=len(maps) or any(i not in PREVIEW_MAPS for i in maps):
+        raise ValueError('Invalid dedicated stage list')
+    return stage,maps
+
+
 def main():
     if sys.argv[1:2]==['--runtime']:
         del sys.argv[1]
@@ -31,6 +41,7 @@ def main():
     print('Use matching builds. Do not forward ports. Leave the regular game at the lobby while testing.')
     lobby=sys.argv[1:2]==['--lobby']
     stage=2
+    os.environ['FFA_STAGE_GRID']=','.join(map(str,PREVIEW_MAPS))
     if lobby:
         ip,choice,index,stage,bots=lobby_options(sys.argv[2:5])
         if len(sys.argv)==16 and sys.argv[-2]=='--embed' and choice in ('2','4'):
@@ -38,6 +49,11 @@ def main():
             sys.argv.pop()
             if not (0<handle<2**64 and 0<pid<2**32):raise ValueError('Invalid lobby window')
             os.environ['FFA_PARENT_WINDOW']=f'{handle},{pid}'
+        if len(sys.argv)==16 and sys.argv[-2]=='--maps' and choice in ('1','3'):
+            stage,maps=map_options(sys.argv.pop())
+            sys.argv.pop()
+            os.environ['FFA_STAGE_GRID']=','.join(map(str,maps))
+            print('Available map IDs:',*maps,flush=True)
         loadout=list(map(int,sys.argv[5:]))
         if loadout and (len(loadout)!=9 or not 0<=loadout[0]<4 or any(not 0<=v<=350 for v in loadout[1:])):
             raise ValueError('Invalid costume or equipment.')

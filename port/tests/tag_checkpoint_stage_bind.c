@@ -3,7 +3,7 @@
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
-typedef struct Fixture {unsigned char stage[0x4c],data[16],obj[0x50],def[0x40],part[2][0x20],node[0x50],keys[32],pieces[4],navCtx[12],navHead[16],nav[0x30],rigid[TC_RIGID_NATIVE_BYTES];} Fixture;
+typedef struct Fixture {unsigned char stage[0x60],data[16],obj[0x50],def[0x40],part[2][0x20],node[0x50],keys[32],pieces[4],navCtx[12],navHead[16],nav[0x30],rigid[TC_RIGID_NATIVE_BYTES];} Fixture;
 static Fixture f,before;static TcStagePartBinding parts[4],other[4];
 static unsigned records,kinds[2];static unsigned char packets[2][2048];static size_t sizes[2];
 static unsigned auditRecords;
@@ -23,6 +23,9 @@ static void setup(void){unsigned i;memset(&f,0,sizeof(f));records=auditRecords=0
 static int bind(TcStageObjectsBinding *b,TcStagePartBinding *p,size_t cap){return TcStageObjects_BindLocal(b,addr(f.stage),2,addr(f.navCtx),addr(f.rigid),p,cap);}
 static void rejected(size_t cap){TcStageObjectsBinding b,saved;memset(&b,0xa5,sizeof(b));saved=b;before=f;assert(!bind(&b,parts,cap));assert(!memcmp(&b,&saved,sizeof(b)) && !memcmp(&f,&before,sizeof(f)));}
 int main(void){TcStageObjectsBinding a,b;unsigned char packet[2048];size_t n;
+ setup();put(f.stage+0x5c,addr(f.stage));put(f.obj+0x14,addr(f.stage));
+ assert(bind(&a,parts,4) && a.refs==2 && parts[1].slot==6);
+ put(f.pieces,addr(f.stage));rejected(4);
  setup();before=f;assert(bind(&a,parts,4));assert(a.count==1 && a.refs==2 && a.navCount==1 && a.stage==2 && a.part==parts);
  assert(parts[0].slot==0 && parts[1].slot==6 && parts[0].node==f.node && parts[1].node==f.node);
  assert(bind(&b,other,4) && b.part==other && !memcmp(parts,other,2*sizeof(*parts)));

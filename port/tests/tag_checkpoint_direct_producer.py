@@ -254,6 +254,7 @@ def preview_scores(line, board):
 class PreviewConsole:
  """A nonblocking host prompt. Never pass user input to a shell."""
  def __init__(self,board,controls=None):
+  self.maps=(1,2)
   self.board=board
   self.seats=set()
   self.command=None
@@ -362,7 +363,7 @@ class PreviewConsole:
  def key(self,key):
   if key in ('~','`','\x1b'):
    self.command='' if self.command is None and key!='\x1b' else None
-   print('\nServer commands   players | scores | map 1/2 (restarts) | restart | stop\nScripted opponents   bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
+   print('\nServer commands   players | scores | maps | map ID (restarts) | restart | stop\nBots   bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
   elif self.command is None:
    if key.lower()=='q':return 'stop'
   elif key=='\r':
@@ -370,7 +371,11 @@ class PreviewConsole:
    self.command=None
    print()
    if cmd in ('restart','stop'):return cmd
-   if cmd in ('map 1','map 2'):return ('map',int(cmd[-1]))
+   if cmd=='maps':
+    print('Available map IDs:',*self.maps,flush=True)
+    return
+   match=re.fullmatch(r'map ([0-9]{1,2})',cmd)
+   if match and int(match[1]) in self.maps:return ('map',int(match[1]))
    if cmd=='players':
     print('Assigned fighter slots:',', '.join(str(s+1) for s in sorted(self.seats)) or 'none',flush=True)
    elif cmd=='scores':
@@ -454,8 +459,13 @@ def run_session(a,retry=False):
   if a.preview_role=='host':cmd+=['--paced']
   else:
    cmd+=['--client-env','watch0:BT3_FFA_LEAVE_FILE='+str(session/'stop.request')]
+   if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_STICK_PROBE'):
+    cmd+=['--client-env','watch0:BT3_STICK_TEST=26000,0,0,0,0,0']
    if os.environ.get('FFA_PARENT_WINDOW'):
     cmd+=['--client-env','watch0:BT3_FFA_PARENT='+os.environ['FFA_PARENT_WINDOW']]
+   if getattr(sys,'frozen',False):
+    cmd+=['--client-env','watch0:BT3_MODS='+os.getenv('BT3_MODS',str(root/'mods')),
+          '--client-env','watch0:BT3_MODS_SETTINGS='+os.getenv('BT3_MODS_SETTINGS',str(root/'mods-settings.txt'))]
    if getattr(sys,'frozen',False) or os.environ.get('BT3_FFA_TEST_SETTINGS'):
     cmd+=['--client-env','watch0:BT3_FFA_LOCAL_SETTINGS='+str(path)]
   cmd+=['--env','BT3_PERSISTENT_FFA=1','--env','BT3_CHECKPOINT_PRELOAD_QUEUE=1']
@@ -476,6 +486,9 @@ def run_session(a,retry=False):
   board={i:[0,0] for i in range(a.fighters)}
   controls=out/'bots.bin' if a.preview_role=='host' else None
   console=PreviewConsole(board,controls)
+  if controls and os.environ.get('FFA_STAGE_GRID'):
+   console.maps=tuple(map(int,os.environ['FFA_STAGE_GRID'].split(',')))
+   if a.map_id not in console.maps:raise ValueError('Unavailable map')
   if controls and getattr(a,'starting_bots',None) is not None:
    console.count=len(a.starting_bots)
    console.levels=dict(zip(console.order,a.starting_bots))
@@ -1406,7 +1419,7 @@ def run_session(a,retry=False):
     except subprocess.TimeoutExpired:proc.terminate();proc.wait(timeout=10)
 
 def main():
- p=argparse.ArgumentParser();p.add_argument('--library',type=Path);p.add_argument('--loadout',type=int,nargs=9);p.add_argument('--fighter-index',type=int,default=0);p.add_argument('--demo-fighter',choices=('slot','simple','edited','library'));p.add_argument('--view-pacing',choices=('baseline','tight'),default='tight');p.add_argument('--stress-lag',action='store_true');p.add_argument('--motion-probe',action='store_true');p.add_argument('--pad-probe',action='store_true');p.add_argument('--manual-seat',action='store_true');p.add_argument('--pad-lead',type=int,choices=range(6,25));p.add_argument("--trace-impact",dest="trace_frame",action="store_const",const=4540);p.add_argument('--warrior',type=Path);p.add_argument('--original',type=Path);p.add_argument('--warm-delay',action='store_true');p.add_argument('--post-swap',action='store_true');p.add_argument('--repeat-at',type=int,choices=(4700,4820,5300),default=5300);p.add_argument('--repeat-seat',action='store_true');p.add_argument('--recent',action='store_true');p.add_argument('--fast-prepare',action='store_true');p.add_argument('--lean',action='store_true');p.add_argument('--adaptive',action='store_true');p.add_argument('--vacate-first',action='store_true');p.add_argument('--reclaim',action='store_true');p.add_argument('--drop-second',action='store_true');p.add_argument('--drop-confirmation',action='store_true');p.add_argument('--drop-recipient',action='store_true');p.add_argument('--unchanged',action='store_true');p.add_argument('--preview-address',default='127.0.0.1');p.add_argument('--preview-role',choices=['host','player']);p.add_argument('--preview-server',action='store_true');p.add_argument('--swap-window',action='store_true');p.add_argument('--drop-parallel',action='store_true');p.add_argument('--parallel-files',action='store_true');p.add_argument('--overlap-capture',action='store_true');p.add_argument('--early-upload',action='store_true');p.add_argument('--drop-upload',action='store_true');p.add_argument('--drop-prebuild',action='store_true');p.add_argument('--rapid-capture',action='store_true');p.add_argument('--short-tail',action='store_true');p.add_argument('--preload-queue',action='store_true');p.add_argument('--concurrent-third',action='store_true');p.add_argument('--third-custom',action='store_true');p.add_argument('--verify-overlap',action='store_true');p.add_argument('--dual-edit',action='store_true');p.add_argument('--dual-custom',type=Path);p.add_argument('--dual-sustain',action='store_true');p.add_argument('--dual',action='store_true');p.add_argument('--overlap',action='store_true');p.add_argument('--fourth',action='store_true');p.add_argument('--third-package',type=Path);p.add_argument('--third',action='store_true');p.add_argument('--cold',action='store_true');p.add_argument('--reserved',action='store_true');p.add_argument('--recipe',type=Path);p.add_argument('--fallback',action='store_true');p.add_argument('--mismatch',type=Path);p.add_argument('--edit-demo-copy',type=Path);p.add_argument('--rejoin',action='store_true');p.add_argument('--independent',action='store_true');p.add_argument('--seat',action='store_true');p.add_argument('--combat',action='store_true');p.add_argument('--data',type=Path,required=True);p.add_argument('--label',required=True);p.add_argument('--spectate',action='store_true');p.add_argument('--map-id',type=int,choices=(1,2),default=2);p.add_argument('--fighters',type=int,choices=(4,5,10),default=4);p.add_argument('--end',type=int,choices=(900,1200,2100,2400,3000,3600,4800),default=1200);p.add_argument('--entry',type=int,choices=(1,3,4,6),default=1);p.add_argument('--port',type=int,default=19201);p.add_argument('--starting-bots',nargs='*',choices=('idle','easy','normal','hard'));args=p.parse_args()
+ p=argparse.ArgumentParser();p.add_argument('--library',type=Path);p.add_argument('--loadout',type=int,nargs=9);p.add_argument('--fighter-index',type=int,default=0);p.add_argument('--demo-fighter',choices=('slot','simple','edited','library'));p.add_argument('--view-pacing',choices=('baseline','tight'),default='tight');p.add_argument('--stress-lag',action='store_true');p.add_argument('--motion-probe',action='store_true');p.add_argument('--pad-probe',action='store_true');p.add_argument('--manual-seat',action='store_true');p.add_argument('--pad-lead',type=int,choices=range(6,25));p.add_argument("--trace-impact",dest="trace_frame",action="store_const",const=4540);p.add_argument('--warrior',type=Path);p.add_argument('--original',type=Path);p.add_argument('--warm-delay',action='store_true');p.add_argument('--post-swap',action='store_true');p.add_argument('--repeat-at',type=int,choices=(4700,4820,5300),default=5300);p.add_argument('--repeat-seat',action='store_true');p.add_argument('--recent',action='store_true');p.add_argument('--fast-prepare',action='store_true');p.add_argument('--lean',action='store_true');p.add_argument('--adaptive',action='store_true');p.add_argument('--vacate-first',action='store_true');p.add_argument('--reclaim',action='store_true');p.add_argument('--drop-second',action='store_true');p.add_argument('--drop-confirmation',action='store_true');p.add_argument('--drop-recipient',action='store_true');p.add_argument('--unchanged',action='store_true');p.add_argument('--preview-address',default='127.0.0.1');p.add_argument('--preview-role',choices=['host','player']);p.add_argument('--preview-server',action='store_true');p.add_argument('--swap-window',action='store_true');p.add_argument('--drop-parallel',action='store_true');p.add_argument('--parallel-files',action='store_true');p.add_argument('--overlap-capture',action='store_true');p.add_argument('--early-upload',action='store_true');p.add_argument('--drop-upload',action='store_true');p.add_argument('--drop-prebuild',action='store_true');p.add_argument('--rapid-capture',action='store_true');p.add_argument('--short-tail',action='store_true');p.add_argument('--preload-queue',action='store_true');p.add_argument('--concurrent-third',action='store_true');p.add_argument('--third-custom',action='store_true');p.add_argument('--verify-overlap',action='store_true');p.add_argument('--dual-edit',action='store_true');p.add_argument('--dual-custom',type=Path);p.add_argument('--dual-sustain',action='store_true');p.add_argument('--dual',action='store_true');p.add_argument('--overlap',action='store_true');p.add_argument('--fourth',action='store_true');p.add_argument('--third-package',type=Path);p.add_argument('--third',action='store_true');p.add_argument('--cold',action='store_true');p.add_argument('--reserved',action='store_true');p.add_argument('--recipe',type=Path);p.add_argument('--fallback',action='store_true');p.add_argument('--mismatch',type=Path);p.add_argument('--edit-demo-copy',type=Path);p.add_argument('--rejoin',action='store_true');p.add_argument('--independent',action='store_true');p.add_argument('--seat',action='store_true');p.add_argument('--combat',action='store_true');p.add_argument('--data',type=Path,required=True);p.add_argument('--label',required=True);p.add_argument('--spectate',action='store_true');p.add_argument('--map-id',type=int,choices=[i for i in range(99) if i!=35],default=2);p.add_argument('--fighters',type=int,choices=(4,5,10),default=4);p.add_argument('--end',type=int,choices=(900,1200,2100,2400,3000,3600,4800),default=1200);p.add_argument('--entry',type=int,choices=(1,3,4,6),default=1);p.add_argument('--port',type=int,default=19201);p.add_argument('--starting-bots',nargs='*',choices=('idle','easy','normal','hard'));args=p.parse_args()
  if args.starting_bots is not None and len(args.starting_bots)>args.fighters:p.error('Too many bots')
  return run(args)
 if __name__=='__main__':main()

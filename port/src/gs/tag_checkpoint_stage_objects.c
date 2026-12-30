@@ -136,7 +136,10 @@ int TcStageObjects_BindLocal(TcStageObjectsBinding *out,unsigned stage,unsigned 
   if(pieces>TC_STG_REFS || (pieces && !table))return 0;
   for(j=0;j<6+pieces;j++){
    unsigned part=j<6?rd(o+0xc+j*4):rd((unsigned char *)Port_Ptr(table)+(j-6)*4);TcStagePartBinding *p;
-   if(!part){if(j>=6)return 0;continue;}if(b->refs>=capacity)return 0;
+   /* BtlStage_Relocate adds the file base even to zero offsets in
+      optional model slots. Match st_part's absent-part convention:
+      never hash the relocated file header or write a visibility bit to it. */
+   if(!part || part==rd(s+0x5c)){if(j>=6)return 0;continue;}if(b->refs>=capacity)return 0;
    p=&parts[b->refs++];memset(p,0,sizeof(*p));p->object=i;p->slot=j;p->part=Port_Ptr(part);p->node=Port_Ptr(rd(p->part+8));
    if(p->node){unsigned n=rd(p->node+0x40);if(n>4096)return 0;p->keys=Port_Ptr(rd(p->node+0x44));p->keyBytes=(size_t)n*32;}
   }
@@ -227,7 +230,7 @@ int Port_CheckpointWholeStage(unsigned stage,unsigned stageId,unsigned nav,unsig
  if((operation!=0 && operation!=1 && operation!=4) || !TcBattleAudit_View(2,&rp,&rn) || !TcBattleAudit_View(3,&op,&on) ||
  !localBinding(&b,stage,stageId,nav,rigid))return 0;
  rb=(TcRigidBinding){Port_Ptr(rigid),TC_RIGID_NATIVE_BYTES,rigid};
- if(!TcRigid_Preflight(&rb,rp,rn))return 0;
+ if(!TcRigid_Preflight(&rb,rp,rn)){fprintf(stderr,"stage rigid preflight rejected stage=%u\n",stageId);return 0;}
  /* Validate object links against the incoming physics, before either writes. */
  memset(b.activeBodies,0,sizeof(b.activeBodies));
  for(at=rd(rp+20);at!=UINT32_MAX;at=rd(rp+32+at*TC_RIGID_NODE_BYTES+4))b.activeBodies[at/32]|=1u<<(at%32);

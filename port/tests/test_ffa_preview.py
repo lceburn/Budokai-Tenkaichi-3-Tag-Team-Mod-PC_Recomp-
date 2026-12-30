@@ -88,6 +88,18 @@ class PreviewTest(unittest.TestCase):
             prompt.bot_command('bots 0')
             self.assertEqual(file.read_bytes()[:2],bytes(2))
 
+    def test_stage_grid(self):
+        from server_preview import map_options
+        stage,grid=map_options('5,0,1,2,5')
+        self.assertEqual(stage,5)
+        for bad in ('35,35','27,27','2,0,1','0,0,0','99,99','1,-1,1'):
+            with self.assertRaises(ValueError):map_options(bad)
+        prompt=PreviewConsole({})
+        prompt.maps=grid
+        with contextlib.redirect_stdout(io.StringIO()):
+            results=[r for k in '~map 5\r~map 35\r~map 31\r~map 0\r' if (r:=prompt.key(k))]
+        self.assertEqual(results,[('map',5),('map',0)])
+
     def test_commands(self):
         board = {0:[0,0], 1:[0,0]}
         prompt = PreviewConsole(board)
