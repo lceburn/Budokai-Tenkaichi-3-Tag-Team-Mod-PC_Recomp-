@@ -2625,11 +2625,7 @@ int GsDraw_FullscreenEvent(const SDL_Event *ev) {
         return 1;
     }
     if (ev->type == SDL_EVENT_WINDOW_FOCUS_LOST) held = 0;
-    if (ev->type == SDL_EVENT_MOUSE_BUTTON_DOWN && ev->button.windowID == SDL_GetWindowID(sWindow) &&
-        ev->button.button == SDL_BUTTON_LEFT && ev->button.clicks == 2) {
-        GsDraw_FullscreenToggle();
-        return 1;
-    }
+    /* Mouse clicks are bindable actions. Keep fullscreen on the keyboard. */
     return 0;
 }
 
