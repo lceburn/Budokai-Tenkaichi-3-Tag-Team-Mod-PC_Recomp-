@@ -166,6 +166,14 @@ static void send_packet(Peer *,int,const void *,unsigned);
 static unsigned practiceEnd;
 static TlRoom partyRoom;
 static int practiceMenu,practiceChoice;
+/* Local only. Confirm and dash share Cross/A. Ignore just that held
+   button until a fresh sample shows release, even on a long press. */
+static int ffaConfirmHeld;
+static void ffa_filter_confirm(unsigned char *pad){
+    if(!ffaConfirmHeld)return;
+    if(pad[1]&0x40)ffaConfirmHeld=0;
+    else pad[1]|=0x40;
+}
 static int menuFighter=-1,menuMap,menuBot,menuMaps,menuBots;
 static unsigned char menuStages[99],menuRoster[20];
 static void read_admin(const char *path){
@@ -796,6 +804,29 @@ int TagNet_PreviewFocus(void){
 #endif
     return 1;
 }
+/* A map handoff spans two game processes. The original lobby window
+   owns the artwork while neither client is presenting the destination. */
+#ifdef _WIN32
+static HWND embeddedParent,embeddedView;
+#endif
+static void pending_map(int stage){
+#ifdef _WIN32
+    if(embeddedParent && (unsigned)stage<99){
+        SetPropW(embeddedParent,L"TagTeam.PendingMap",(HANDLE)(uintptr_t)(stage+1));
+        SetPropW(embeddedView,L"TagTeam.Outgoing",(HANDLE)1);
+    }
+#endif
+}
+void TagNet_ArenaPresented(int stage){
+#ifdef _WIN32
+    static int frames;
+    if(embeddedParent && !GetPropW(embeddedView,L"TagTeam.Outgoing") &&
+       GetPropW(embeddedParent,L"TagTeam.PendingMap") && stage>=0 && ++frames==2){
+        SetWindowPos(embeddedView,HWND_TOP,0,0,0,0,SWP_NOSIZE|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
+        RemovePropW(embeddedParent,L"TagTeam.PendingMap");
+    }
+#endif
+}
 int TagNet_AttachWindow(SDL_Window *window){
 #ifdef _WIN32
     const char *arg=getenv("BT3_FFA_PARENT");
@@ -809,7 +840,9 @@ int TagNet_AttachWindow(SDL_Window *window){
     SetWindowLongPtrW(view,GWL_STYLE,(style&~(WS_POPUP|WS_OVERLAPPEDWINDOW))|WS_CHILD);
     SetParent(view,parent);
     if(GetParent(view)!=parent)return 0;
-    SetWindowPos(view,HWND_TOP,0,0,rect.right,rect.bottom,SWP_FRAMECHANGED);
+    embeddedParent=parent;embeddedView=view;
+    int waiting=GetPropW(parent,L"TagTeam.PendingMap")!=NULL;
+    SetWindowPos(view,HWND_TOP,waiting?-32000:0,0,rect.right,rect.bottom,SWP_FRAMECHANGED);
     SDL_ShowWindow(window);
     SetFocus(view);
     fprintf(stderr,"FFA embedded client %ld x %ld\n",rect.right,rect.bottom);
@@ -1267,6 +1300,27 @@ static int spectators(void) {
     for(i=0;i<PEERS;i++)if(peers[i].hello && peers[i].role==TN_OBSERVER)n++;
     return n;
 }
+/* Keep the loading picture through local fighter replacement. This clock
+   only affects the UI. Catch-up, admission and the match keep running. */
+static Uint64 ffaRevealAt,ffaModelReadyAt;
+static int ffa_loading_arena(void){
+    if(!checkpointObserver || phase<3 || config.stage<0 || config.stage>=99 ||
+       !getenv("BT3_PERSISTENT_FFA")){
+        ffaRevealAt=ffaModelReadyAt=0;
+        return -1;
+    }
+    if(!replayLoaded){
+        ffaRevealAt=ffaModelReadyAt=0;
+        return config.stage;
+    }
+    if(viewing_ffa() || replayError)return -1;
+    Uint64 now=SDL_GetTicks();
+    if(!ffaRevealAt)ffaRevealAt=now+2000;
+    /* Fighter admission can finish after replay. Allow two tenths for
+       the first settled pose. Already prepared seats may skip rebinding. */
+    if(now<ffaRevealAt+6000 && (!ffaModelReadyAt || now<ffaModelReadyAt))return config.stage;
+    return now<ffaRevealAt?config.stage:-1;
+}
 static int loadingArena = -1;
 int TagNet_LoadingArena(void) {
     int value;
@@ -1278,8 +1332,7 @@ int TagNet_LoadingArena(void) {
 static void publish(void) {
     unsigned mask=host?player_mask():(unsigned)roomMask;
     SDL_LockSpinlock(&uiLock);
-    loadingArena=checkpointObserver && !replayLoaded && phase>=3 && config.stage>=0 &&
-        config.stage<99 && getenv("BT3_PERSISTENT_FFA") ? config.stage : -1;
+    loadingArena=ffa_loading_arena();
     status.phase=phase;status.role=role;status.host=host;status.connected=popcount(mask);status.playerMask=mask;
     memcpy(status.ready,ready,sizeof(ready));status.spectators=spectators();
     status.config=config;status.frame=frame;status.view=watchActor;status.freeCam=freeCam;
@@ -2162,7 +2215,8 @@ static void handle(Peer *p,int type,const unsigned char *data,unsigned n) {
     if(type==TN_FFA_RESTART){
         const char *file=getenv("BT3_FFA_RESTART_FILE");
         if(file && !host && p==peers && TagNet_PersistentFfa() && phase==4 &&
-           checkpointObserver && checkpointProofStatus==1 && n==4 && get32(data)==roundId){
+           checkpointObserver && checkpointProofStatus==1 && (n==4 || n==8) && get32(data)==roundId){
+            if(n==8 && get32(data+4)<99)pending_map((int)get32(data+4));
             FILE *out=fopen(file,"wb");if(out)fclose(out);
         }
         return;
@@ -2405,9 +2459,10 @@ static void pump(void) {
             lastCheck=SDL_GetTicks();
             FILE *in=fopen(file,"rb");
             if(in){
-                unsigned char b[4];fclose(in);put32(b,roundId);
+                unsigned char b[8];int dest=fgetc(in);fclose(in);put32(b,roundId);
+                put32(b+4,(unsigned)dest<99?(unsigned)dest:(unsigned)config.stage);
                 for(int j=0;j<PEERS;j++)if(peers[j].hello && peers[j].fd!=TN_BAD && peers[j].role>=TN_PLAYERS)
-                    send_packet(&peers[j],TN_FFA_RESTART,b,4);
+                    send_packet(&peers[j],TN_FFA_RESTART,b,8);
             }
         }
     }
@@ -2852,7 +2907,7 @@ close_menu:
         for(i=0;i<config.size[0]+config.size[1];i++)fprintf(stderr,"%s%d",i==config.size[0]?" / ":" ",config.lobby.draft.team[i]+1);
         fprintf(stderr,"; players");for(i=0;i<config.size[0]+config.size[1];i++)fprintf(stderr," %d",config.owner[i]+1);fputc('\n',stderr);
     }
-    practiceMenu=practiceChoice=0;practiceButtons=0;
+    practiceMenu=practiceChoice=0;practiceButtons=0;ffaConfirmHeld=0;
     historyCount=eventCount=replayReported=0;
     disconnectedMask=0;
     for(i=0;i<TN_PLAYERS;i++){inputStart[i]=config.lobby.members[i].present?0:~0u;inputEnd[i]=~0u;}
@@ -3232,6 +3287,8 @@ void TagNet_Tick(unsigned blank) {
                 if(local[5]>192)buttons|=64;
                 unsigned edge=buttons&~practiceButtons;
                 practiceButtons=buttons;
+                if(!(buttons&0x4000))ffaConfirmHeld=0;
+                else if(practiceMenu)ffaConfirmHeld=1;
                 if(edge&8){practiceMenu=!practiceMenu;practiceChoice=0;
                     if(practiceMenu)read_admin(getenv("BT3_FFA_ADMIN_FILE"));}
                 else if(practiceMenu){
@@ -3255,6 +3312,7 @@ void TagNet_Tick(unsigned blank) {
                             FILE *f=fopen(admin,"wb");
                             if(f){
                                 int value=TagNet_AdminPick(practiceChoice);
+                                if(practiceChoice==6)pending_map(value);
                                 if(value>=0){fputc(practiceChoice,f);fputc(value,f);}
                                 else if(practiceChoice!=6)fputc('0'+practiceChoice,f);
                                 fclose(f);

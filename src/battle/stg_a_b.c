@@ -1000,6 +1000,16 @@ void StgObj_LoadDef(StgObj *obj, s32 idx) {
 
     BtlStage *stg = gBtlStage;
 
+#ifdef PORT
+    /* Plains - Noon has more model objects than authored break records.
+       Treat unconfigured scenery as unparented instead of reading beyond
+       the definition array into unrelated stage data. */
+    if (!stg || !stg->data || !stg->data->objDefs || idx<0 || idx>=stg->data->objCount) {
+        obj->hp = obj->type = 0;
+        obj->parent = -1;
+        return;
+    }
+#endif
     if (stg == NULL || stg->data != NULL) {
         def = (StgObjDef *)(idx * (s32)sizeof(StgObjDef) + (s32)stg->data->objDefs);
         obj->hp = def->hp;

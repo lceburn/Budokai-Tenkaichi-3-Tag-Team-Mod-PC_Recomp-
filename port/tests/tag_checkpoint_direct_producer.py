@@ -847,7 +847,10 @@ def run_session(a,retry=False):
    def transition(action):
     if action=='restart' or isinstance(action,tuple):
      # Notify connected game clients before the host process is torn down.
-     (session/'map.request').touch()
+     request=session/'map.request'
+     tmp=request.with_suffix('.tmp')
+     tmp.write_bytes(bytes([action[1] if isinstance(action,tuple) else a.map_id]))
+     tmp.replace(request)
      time.sleep(1.2)
      if os.environ.get('FFA_CONTROL_PATH'):
       os.environ['FFA_NEXT_BOTS']=','.join(f'{console.roster[i]}:{console.levels.get(i,console.level)}' for i in console.bots)

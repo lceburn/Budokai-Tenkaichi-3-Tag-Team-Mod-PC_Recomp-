@@ -2745,6 +2745,7 @@ static void meter_count(void) { // once per frame shown
 }
 
 extern "C" int TagNet_LoadingArena(void);
+extern "C" void TagNet_ArenaPresented(int);
 extern const char *DedicatedStageName(int);
 extern SDL_GPUTexture *DedicatedStageTexture(int);
 static bool dedicated_loading() {
@@ -2754,10 +2755,12 @@ static bool dedicated_loading() {
     if(stage!=cached){
         if(image) Ui_TextureFree(image);
         image=stage<0?nullptr:DedicatedStageTexture(stage);
+        if(stage<0 && cached>=0)fprintf(stderr,"FFA arena revealed %d\n",cached);
         cached=stage;
         if(stage>=0) fprintf(stderr,"FFA loading arena %d image=%d\n",stage,image!=nullptr);
     }
     if(stage<0)return false;
+    TagNet_ArenaPresented(stage);
     auto dl=ImGui::GetForegroundDrawList();
     ImVec2 size=ImGui::GetIO().DisplaySize;
     dl->AddRectFilled(ImVec2(0,0),size,IM_COL32(12,19,39,255));

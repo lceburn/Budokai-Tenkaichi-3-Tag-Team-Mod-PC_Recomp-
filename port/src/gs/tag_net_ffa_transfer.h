@@ -250,6 +250,8 @@ void TagNet_FfaBound(int id,int pad){
  /* Only the host uses this as a lower bound for the next receiver.
     A rollback must never move an already observed bind earlier. */
  if(host && ffaCold && pad==2+(int)ffaLane && at>ffaLastHostBind)ffaLastHostBind=at;
+ if(checkpointObserver && relayStart && pad==(int)relaySlot && !ffaModelReadyAt)
+  ffaModelReadyAt=SDL_GetTicks()+200;
  unsigned scheduled=ffaSwapFrame;
  if(!scheduled || at<scheduled)ffa_at(at,&scheduled,pad-2);
  fprintf(stderr,"FFA bound character=%d pad=%d source=%u scheduled=%u\n",id,pad,at,scheduled);

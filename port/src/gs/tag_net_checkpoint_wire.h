@@ -328,7 +328,10 @@ static void seat_send(void){
  if(!scripted){
   memcpy(pad,idle,PAD);
   if((practiceMenu && TagNet_PersistentFfa()) || !Port_PadRead(0,pad))memcpy(pad,idle,PAD);
-  else if(relayNext==relayStart)fprintf(stderr,"manual relay: device read seat=%u start=%u\n",relaySlot,relayStart);
+  else {
+   ffa_filter_confirm(pad);
+   if(relayNext==relayStart)fprintf(stderr,"manual relay: device read seat=%u start=%u\n",relaySlot,relayStart);
+  }
  }
  while(relayNext<UINT32_MAX && relayNext<(uint64_t)peers[0].feedHead+lead){
   offset=relayNext-relayStart;
