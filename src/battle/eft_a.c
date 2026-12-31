@@ -1487,6 +1487,11 @@ void EftGfx_UpdateClipPlanes(void) {
         BtlCam_GetFrustumSize(size);
         /* Clipped clouds, beams and other effects must use this view's field
            of view. The fixed 4:3 planes left straight cuts across wider views. */
+        /* The renderer reprojects this clipped mesh into intermediate camera
+           poses. Keep a guard band for fast turns on every side. Only the
+           effect draw planes change; the viewport and near plane stay exact. */
+        size[0]*=1.65f;
+        size[1]*=1.65f;
         plane[0].y=size[2]; plane[1].y=-size[2];
         plane[0].z=plane[1].z=size[1];
         plane[2].x=-size[2]; plane[3].x=size[2];
