@@ -212,6 +212,9 @@ unsigned TagNet_DedicatedFavorite(unsigned ip) {
     else if(fscanf(f,"%u",&saved)!=1)saved=0;
     return fclose(f)==0?saved:0;
 }
+/* The lobby outlives both game windows during a dedicated map change. */
+static SDL_AtomicInt transferStage;
+int TagNet_LoadingArena(void){return SDL_GetAtomicInt(&transferStage)-1;}
 int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address,unsigned mapAddress) {
 #ifdef _WIN32
     static HANDLE windows[2];
@@ -269,14 +272,35 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
     if(parent){
         /* Keep the lobby alive, but don't let gamepad presses navigate it
            underneath the dedicated match. Pump Windows during the handoff. */
-        while(MsgWaitForMultipleObjects(1,running,FALSE,100,QS_ALLINPUT)!=WAIT_OBJECT_0){
+        Uint64 pendingSince=0;int coverLogged=0;
+        while(MsgWaitForMultipleObjects(1,running,FALSE,40,QS_ALLINPUT)!=WAIT_OBJECT_0){
             MSG msg;
             while(PeekMessageW(&msg,NULL,0,0,PM_REMOVE)){
                 if(msg.message==WM_QUIT){PostQuitMessage((int)msg.wParam);return 0;}
                 TranslateMessage(&msg);DispatchMessageW(&msg);
             }
             if(!IsWindow(parent))return 0;
+            int stage=(int)(uintptr_t)GetPropW(parent,L"TagTeam.PendingMap");
+            if(stage<0 || stage>99)stage=0;
+            SDL_SetAtomicInt(&transferStage,stage);
+            if(stage){
+                if(!pendingSince)pendingSince=SDL_GetTicks();
+                Gs_HoldFrame();
+            }else pendingSince=0;
             HWND view=GetWindow(parent,GW_CHILD);
+            if(view && stage){
+                if(!coverLogged){
+                    fprintf(stderr,"Dedicated lobby covering map %d\n",stage-1);
+                    coverLogged=1;
+                }
+                if(SDL_GetTicks()-pendingSince>120000 ||
+                   (GetPropW(view,L"TagTeam.Outgoing") && SDL_GetTicks()-pendingSince>6000)){
+                    RemovePropW(parent,L"TagTeam.PendingMap");RemovePropW(view,L"TagTeam.Outgoing");
+                    SetWindowPos(view,NULL,0,0,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
+                }else if(GetPropW(view,L"TagTeam.Outgoing") && SDL_GetTicks()-pendingSince>80){
+                    SetWindowPos(view,NULL,-32000,0,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
+                }
+            }else coverLogged=0;
             if(view){
                 /* Alt+Tab can focus the paused lobby behind the embedded game.
                    Only hand off focus when this window already owns it. */
@@ -288,6 +312,8 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
                     SetWindowPos(view,NULL,0,0,client.right,client.bottom,SWP_NOZORDER|SWP_NOACTIVATE|SWP_ASYNCWINDOWPOS);
             }
         }
+        RemovePropW(parent,L"TagTeam.PendingMap");
+        SDL_SetAtomicInt(&transferStage,0);
         DWORD code=1;GetExitCodeProcess(*running,&code);
         CloseHandle(*running);*running=NULL;
         SetFocus(parent);
