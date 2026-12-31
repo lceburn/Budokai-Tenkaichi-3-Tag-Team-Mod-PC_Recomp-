@@ -942,3 +942,40 @@ bool FightPanels_Art(const char *path, int chara, int costume, SDL_GPUTexture **
     face_point(a, chara, costume, fx, fy);
     return true;
 }
+
+extern "C" long Port_FileSize(const char *);
+extern "C" size_t Port_FileReadAt(const char *,long,void *,size_t);
+
+// The stage select background is eight 128 x 256 indexed tiles. Decode
+// the local game's sheet, never an image supplied by the server.
+SDL_GPUTexture *DedicatedStageTexture(int stage) {
+    if ((unsigned)stage>=99 || !PortGame_IsBT4()) return nullptr;
+    char path[64];
+    snprintf(path,sizeof(path),"pzs4us1/%05d.bin",PortGame_FileIndex(0x6b9+stage));
+    long len=Port_FileSize(path);
+    if(len<8 || len>0x3b800) return nullptr;
+    auto pk=(uint8_t*)malloc(len);
+    uint32_t size=0;
+    auto raw=pk && Port_FileReadAt(path,0,pk,len)==(size_t)len ? bpe_decode(pk,len,&size) : nullptr;
+    free(pk);
+    if(!raw) return nullptr;
+    bool ok=size>=544 && raw[0]==8;
+    auto pix=(uint8_t*)malloc(512*512*4);
+    uint8_t mem[32768];
+    for(int i=0;ok && pix && i<8;++i){
+        uint32_t f[2];
+        memcpy(f,raw+32+64*i,8);
+        if(4ull*f[0]+96+32768>size || 4ull*f[1]+96+1024>size){ok=false;break;}
+        auto data=raw+4*f[0]+96, pal=raw+4*f[1]+96;
+        for(int y=0;y<128;y++)for(int x=0;x<64;x++)
+            memcpy(mem+4*addr32(1,x,y),data+4*(64*y+x),4);
+        for(int y=0;y<256;y++)for(int x=0;x<128;x++){
+            auto dst=pix+4*((256*(i/4)+y)*512+128*(i%4)+x);
+            memcpy(dst,pal+4*csm1(mem[addr8(2,x,y)]),3);
+            dst[3]=255;
+        }
+    }
+    free(raw);
+    if(!ok || !pix){free(pix);return nullptr;}
+    return Ui_Texture(pix,512,512);
+}

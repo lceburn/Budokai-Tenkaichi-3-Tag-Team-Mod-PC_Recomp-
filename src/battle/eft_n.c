@@ -677,6 +677,10 @@ void EftAuraTask_Draw(EftNTask *task) {
     EftAuraWork *aura = task->work;
     s32 *objId = &aura->arg.objId;
 
+#ifdef PORT
+    extern s32 TagLobby_VacantObject(s32);
+    if (TagLobby_VacantObject(*objId)) return;
+#endif
     if (BtlCharApi_IsHidden(*objId)) {
         return;
     }

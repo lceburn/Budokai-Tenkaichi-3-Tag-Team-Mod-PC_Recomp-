@@ -321,6 +321,10 @@ void EftGlowTask_Draw(EftQTask *task) {
     EftGlow *w = task->work;
     s32 *objId = &w->objId;
 
+#ifdef PORT
+    extern s32 TagLobby_VacantObject(s32);
+    if (TagLobby_VacantObject(*objId)) return;
+#endif
     if (BtlCharApi_IsHidden(*objId)) {
         return;
     }

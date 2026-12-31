@@ -211,6 +211,10 @@ void EftBoltTask_Draw(EftOTask *task) {
     EftOBoltWork *w = task->work;
     s32 *objId = &w->objId;
 
+#ifdef PORT
+    extern s32 TagLobby_VacantObject(s32);
+    if (TagLobby_VacantObject(*objId)) return;
+#endif
     if (!BtlCharApi_IsHidden(*objId)) {
         if (BtlScene_IsCharInView(*objId) && BtlCharApi_ObjTestFlagBit21(*objId)) {
             alpha = 0.3f;

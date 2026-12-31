@@ -26,6 +26,7 @@ static const char *stage_name(int i) {
     if(!PortGame_IsBT4() && names && i<35)return names[i];
     static char fallback[64];std::snprintf(fallback,sizeof(fallback),Port_TagText("Additional stage %d"),i);return fallback;
 }
+const char *DedicatedStageName(int stage){return stage_name(stage);}
 #include <SDL3/SDL.h>
 #include "ui.h"
 #include <cstring>

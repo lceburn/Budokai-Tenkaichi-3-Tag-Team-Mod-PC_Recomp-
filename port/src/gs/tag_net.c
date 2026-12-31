@@ -1267,9 +1267,19 @@ static int spectators(void) {
     for(i=0;i<PEERS;i++)if(peers[i].hello && peers[i].role==TN_OBSERVER)n++;
     return n;
 }
+static int loadingArena = -1;
+int TagNet_LoadingArena(void) {
+    int value;
+    SDL_LockSpinlock(&uiLock);
+    value=loadingArena;
+    SDL_UnlockSpinlock(&uiLock);
+    return value;
+}
 static void publish(void) {
     unsigned mask=host?player_mask():(unsigned)roomMask;
     SDL_LockSpinlock(&uiLock);
+    loadingArena=checkpointObserver && !replayLoaded && phase>=3 && config.stage>=0 &&
+        config.stage<99 && getenv("BT3_PERSISTENT_FFA") ? config.stage : -1;
     status.phase=phase;status.role=role;status.host=host;status.connected=popcount(mask);status.playerMask=mask;
     memcpy(status.ready,ready,sizeof(ready));status.spectators=spectators();
     status.config=config;status.frame=frame;status.view=watchActor;status.freeCam=freeCam;

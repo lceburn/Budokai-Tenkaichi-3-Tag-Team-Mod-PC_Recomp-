@@ -73,6 +73,15 @@ static unsigned ffaVacant;
 static int ffaBoundKey[TL_ACTORS],ffaLoadingKey;
 static int off_field(int i){return (unsigned)i<10 && (ffaVacant&(1u<<i));}
 int TagLobby_Vacant(int i){return off_field(i);}
+/* Aura, glow and lightning tasks can outlive the active fighter. Filter
+   only rendering so vacancy cannot change effect updates or battle RNG. */
+s32 TagLobby_VacantObject(s32 objId) {
+    if(ffaVacant) {
+        for(s32 side=0;side<TagTeam_Count();++side)
+            if(off_field(side) && BattleSide_GetObjId(side)==objId)return 1;
+    }
+    return 0;
+}
 int TagLobby_Hidden(int i) {return off_field(i) || (!practice && reloading>=0 && reloading==i) || (practice && ((unsigned)i>=TL_ACTORS || !world.actors[i].enabled || reloading==i || (rejoinReloads&(1u<<i))));}
 int TagLobby_CanContact(int a,int b) {return !off_field(a) && !off_field(b) && (!practice || TlPractice_CanHit(&world,a,b));}
 void TagLobby_Contact(int a,int b) {if(practice)TlPractice_Contact(&world,a,b);}
