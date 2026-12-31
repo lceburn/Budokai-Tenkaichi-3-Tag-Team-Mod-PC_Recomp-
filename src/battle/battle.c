@@ -427,6 +427,7 @@ void Battle_Loop(void) {
         { extern s32 PortSpectator_BeginDraw(void); s32 camera=PortSpectator_BeginDraw();
           if(camera==1){draw=0;BtlObj_UpdateVisibility(0);BtlObj_FinishVisibility(0);}
           else if(camera==2)draw=1;
+          { extern void BtlCharSnd_RememberView(void); BtlCharSnd_RememberView(); }
         }
 #endif
         TagTeam_AfterUpdate();

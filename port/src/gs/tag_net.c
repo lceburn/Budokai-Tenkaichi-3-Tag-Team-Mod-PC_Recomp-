@@ -3,6 +3,7 @@
  * Players predict up to eight blanks; observers consume confirmed inputs only.
  * Socket queues and camera choices are never restored by game rollback. */
 #include "tag_net.h"
+#include "../../../include/battle/emotes.h"
 #include "../net_diag.h"
 #include <SDL3/SDL.h>
 #include <stdint.h>
@@ -1059,6 +1060,9 @@ int TagNet_MenuInput(void) {
 }
 /* Private preview process only. Queue KOs by simulation frame so replays
    replace predictions and only confirmed events reach the console. */
+int TagNet_FfaListener(void){
+ return checkpointObserver && replayLoaded && TagNet_PersistentFfa();
+}
 int TagNet_PersistentFfa(void){
  return getenv("BT3_PERSISTENT_FFA") && getenv("BT3_LOCAL_RELAY_DEMO") && independent_seat();
 }
@@ -1894,6 +1898,7 @@ void TagNet_FfaClose(int slot,int nearTarget){
 }
 static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed){
     static unsigned nextPoll,mask=3,meleeOnly;
+    static unsigned char chosen[10]; /* stock id plus one, zero leaves the loaded model alone */
     static unsigned char levels[10]={1,1,1,1,1,1,1,1,1,1};
     const char *path=getenv("BT3_FFA_BOTS");
     if(!path || !TagNet_PersistentFfa())return;
@@ -1901,9 +1906,9 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
         FILE *fp=fopen(path,"rb");
         nextPoll=at+15;
         if(fp){
-            unsigned char b[14],next[10];
+            unsigned char b[24],next[10];
             size_t n=fread(b,1,sizeof b,fp);
-            if((n==3 || n==13) && b[1]<4 && (b[2]&127)<=3){
+            if((n==3 || n==13 || n==23) && b[1]<4 && (b[2]&127)<=3){
                 int valid=1;
                 for(int i=0;i<10;i++){
                     next[i]=n==3?(b[2]&127):b[3+i];
@@ -1915,6 +1920,7 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
                     if(requested!=mask || memcmp(levels,next,10))
                         fprintf(stderr,"FFA bot controls mask=%u difficulty=%u at=%u\n",requested,b[2]&127,at);
                     mask=requested;memcpy(levels,next,10);
+                    if(n==23)memcpy(chosen,b+13,10);else memset(chosen,0,10);
                 }
             }
             fclose(fp);
@@ -1922,8 +1928,11 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
     }
     memcpy(pad,idle,6);
     /* Only generated NPC pads carry the vacancy marker. Relay owners
-       supply six control bytes and cannot send it. Store it in the input
+       supply controls and validated taunts and cannot send it. Store it in the input
        history so replay and rollback see the same field membership. */
+    /* Reserved bot-only bytes travel in the same recorded pad as vacancy.
+       Keep the intended model while vacant so a late join can prepare it. */
+    pad[14]=chosen[slot];pad[15]=chosen[slot]?0xb0:0;
     pad[16]=pad[17]=0;
     if(!(mask&(1u<<slot)) || at<botReturn[slot]){pad[16]=0xfa;pad[17]=0xce;return;}
     unsigned level=levels[slot];

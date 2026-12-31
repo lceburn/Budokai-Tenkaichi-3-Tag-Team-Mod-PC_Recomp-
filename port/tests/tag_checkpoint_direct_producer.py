@@ -260,6 +260,8 @@ class PreviewConsole:
   self.command=None
   self.controls=controls
   self.count=2
+  self.roster=[-1]*10
+  self.live_models={}
   self.melee_only=False
   self.waiting_since=None
   self.expiry=0
@@ -285,8 +287,10 @@ class PreviewConsole:
    part=self.controls.with_suffix('.part')
    levels=('easy','normal','hard','idle')
    payload=bytes([mask&255,mask>>8,levels.index(self.level) | (128 if self.melee_only else 0)])
-   if self.levels:
+   if self.levels or self.live_models:
     payload+=bytes(levels.index(self.levels.get(i,self.level)) for i in range(10))
+   if self.live_models:
+    payload+=bytes(self.live_models.get(i,-1)+1 for i in range(10))
    part.write_bytes(payload)
    for attempt in range(5):
     try:
@@ -338,7 +342,10 @@ class PreviewConsole:
   if kind==6 and value in self.maps:return ('map',value)
   if kind==3 and value in self.bots:self.bot_command(f'removebot {value+1}')
   if kind==2 and value in self.names and len(self.bots)+len(self.seats)<len(self.board):
-   return ('newbot',value)
+   slot=next(i for i in self.order if i not in self.seats and i not in self.bots)
+   self.roster[slot]=self.live_models[slot]=value
+   self.levels[slot]='normal'
+   self.bot_command('addbot')
  def tick(self):
   if self.melee_only and time.monotonic()>=self.expiry:
    self.melee_only=False
@@ -379,7 +386,7 @@ class PreviewConsole:
  def key(self,key):
   if key in ('~','`','\x1b'):
    self.command='' if self.command is None and key!='\x1b' else None
-   print('\nServer commands   players | scores | maps | map ID (restarts) | restart | stop\nBots   fighters | fighter BOT# ID (restarts) | bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
+   print('\nServer commands   players | scores | maps | map ID (restarts) | restart | stop\nBots   fighters | fighter SLOT ID (active bot) | bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
   elif self.command is None:
    if key.lower()=='q':return 'stop'
   elif key=='\r':
@@ -393,10 +400,12 @@ class PreviewConsole:
    pick=re.fullmatch(r'fighter ([0-9]{1,2}) ([0-9]{1,3})',cmd)
    if pick:
     n,id=map(int,pick.groups())
-    if 1<=n<=len(self.order) and id in getattr(self,'names',{}):
-     print('Restarting with bot',n,self.names[id],flush=True)
-     return ('fighter',n-1,id)
-    print('Use a setup bot number and an ID from fighters.')
+    if n-1 in self.bots and id in getattr(self,'names',{}):
+     self.roster[n-1]=self.live_models[n-1]=id
+     self.sync_bots()
+     print('Changing bot',n,self.names[id],flush=True)
+     return
+    print('Use an active bot slot and an ID from fighters.')
     return
    if cmd=='maps':
     print('Available map IDs:',*self.maps,flush=True)
@@ -841,7 +850,7 @@ def run_session(a,retry=False):
      (session/'map.request').touch()
      time.sleep(1.2)
      if os.environ.get('FFA_CONTROL_PATH'):
-      os.environ['FFA_NEXT_BOTS']=','.join(f'{i}:{console.levels.get(i,console.level)}' for i in console.bots)
+      os.environ['FFA_NEXT_BOTS']=','.join(f'{console.roster[i]}:{console.levels.get(i,console.level)}' for i in console.bots)
     return action
    startup_deadline=time.monotonic()+(650 if a.preview_role else 60)
    deadline=time.monotonic()+700;last=None;report=None;compared=False;announced=False

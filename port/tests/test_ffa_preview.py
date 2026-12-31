@@ -108,7 +108,14 @@ class PreviewTest(unittest.TestCase):
         prompt.maps=(1,2,5)
         self.assertEqual(prompt.menu(bytes([6,5])),('map',5))
         self.assertIsNone(prompt.menu(bytes([6,35])))
-        self.assertEqual(prompt.menu(bytes([2,0])),('newbot',0))
+        prompt.seats={2,3}
+        with tempfile.TemporaryDirectory() as root:
+            prompt.controls=Path(root)/'bots.bin'
+            self.assertIsNone(prompt.menu(bytes([2,0])))
+            self.assertEqual(prompt.bots,[0,1,4])
+            self.assertEqual(prompt.controls.read_bytes()[13:],bytes([0,0,0,0,1,0,0,0,0,0]))
+            prompt.menu(bytes([3,4]))
+            prompt.controls=None
         self.assertIsNone(prompt.menu(bytes([2,250])))
         with contextlib.redirect_stdout(io.StringIO()):
             prompt.menu(bytes([3,0]))
@@ -137,7 +144,8 @@ class PreviewTest(unittest.TestCase):
         prompt.names={3:'Test',31:'Other'}
         with contextlib.redirect_stdout(io.StringIO()):
             actions=[v for k in '~fighter 2 31\r~fighter 0 3\r~fighter 9 3\r~fighter 1 999\r' if (v:=prompt.key(k))]
-        self.assertEqual(actions,[('fighter',1,31)])
+        self.assertEqual(actions,[])
+        self.assertEqual(prompt.live_models,{1:31})
 
     def test_host_settings(self):
         with tempfile.TemporaryDirectory() as root:

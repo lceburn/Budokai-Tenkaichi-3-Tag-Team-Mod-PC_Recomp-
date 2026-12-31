@@ -51,7 +51,7 @@ static unsigned ffaRootCount,ffaReplacement,ffaSwapFrame;
 static TlLoadout ffaLoadouts[PORT_WARRIOR_SESSION_MAX];
 /* Nonzero timeline keys, separate from both session and native fighter IDs.
    Keep the native ID (including zero) intact in the actual battle member. */
-enum { FFA_STOCK_KEY=1024 };
+enum { FFA_STOCK_KEY=1024, FFA_BOT_KEY=2048 };
 static TlLoadout ffaStock[FFA_SELECTIONS];
 static unsigned ffaModel[10],ffaCostume[10],ffaPackage[PORT_WARRIOR_SESSION_MAX];
 static int ffaAuraMask=-1;
@@ -76,6 +76,10 @@ int TagNet_FfaWarmModel(int actor,unsigned address){
 }
 void TagNet_FfaLoadout(int id,unsigned address){
  unsigned index=(unsigned)id-PORT_WARRIOR_SESSION_FIRST;
+ if((unsigned)id-FFA_BOT_KEY<250){
+  ((TlLoadout *)(uintptr_t)address)->chara=id-FFA_BOT_KEY;
+  return;
+ }
  if((unsigned)id-FFA_STOCK_KEY<FFA_SELECTIONS){
   memcpy((void *)(uintptr_t)address,&ffaStock[id-FFA_STOCK_KEY],sizeof(TlLoadout));
   return;
@@ -178,7 +182,7 @@ staged:
 }
 /* Only pause private intro progression. The native job queue must keep
    updating until the checkpoint occupant has actually been bound. */
-static unsigned ffaDamagePending;
+static unsigned ffaDamagePending,ffaBotPending;
 int TagNet_FfaDamagePending(void){
  return checkpointObserver && !replayLoaded && !replayError && frame>=100 &&
         peers[0].checkpointDone==1 && TagNet_PersistentFfa() ? (int)ffaDamagePending : 0;
@@ -191,7 +195,7 @@ void TagNet_FfaDamageReady(int actor){
 }
 int TagNet_WaitForCheckpointModel(void){
  if(!ffaCold || !checkpointObserver || !fast_receiver_test() || replayLoaded || replayError)return 0;
- if(peers[0].checkpointDone!=1 || !begun || ffaDamagePending)return 1;
+ if(peers[0].checkpointDone!=1 || !begun || ffaDamagePending || ffaBotPending)return 1;
  for(unsigned lane=0;lane<relay_count();lane++){
   unsigned wanted=ffa_at(peers[0].checkpointRx.info.boundary,NULL,lane);
   if(wanted && ffaPreparedId[lane]!=wanted)return 1;
@@ -199,6 +203,17 @@ int TagNet_WaitForCheckpointModel(void){
  return 0;
 }
 int TagNet_FfaReplacement(int pad){
+ if(TagNet_PersistentFfa() && (unsigned)pad<10){
+  if(checkpointObserver && !replayLoaded){
+   if(frame>=100 && peers[0].checkpointDone==1 && (ffaBotPending&(1u<<pad)))
+    return FFA_BOT_KEY+(int)ffaModel[pad];
+  }else{
+   unsigned char input[PAD];
+   TagNet_Input(pad,input);
+   if(input[15]==0xb0 && input[14] && input[14]<=250 && PortGame_IsOnlineCharacter(input[14]-1))
+    return FFA_BOT_KEY+input[14]-1;
+  }
+ }
  if(pad!=2 && (!ffaCold || pad<2 || pad>=2+(int)relay_count()))return 0;
  unsigned at;
  if((!ffaReserved && !ffaCold) || !ffaX.enabled || !ffaReplacement || !independent_seat())return 0;
@@ -220,6 +235,12 @@ int TagNet_FfaReplacement(int pad){
  return (int)ffa_at(at,NULL,pad-2);
 }
 void TagNet_FfaBound(int id,int pad){
+ if((unsigned)id-FFA_BOT_KEY<250 && (unsigned)pad<10){
+  if(checkpointObserver && !replayLoaded)ffaBotPending&=~(1u<<pad);
+  if(host && frame>ffaLastHostBind)ffaLastHostBind=frame;
+  fprintf(stderr,"FFA live bot bound pad=%d fighter=%d frame=%u\n",pad,id-FFA_BOT_KEY,frame);
+  return;
+ }
  unsigned at=checkpointObserver?replayTail.boundary+(frame-replayBase):frame;
  if(checkpointObserver && !replayLoaded){
   if(pad>=2 && pad<2+RELAY_CAP)ffaPreparedId[pad-2]=(unsigned)id;
@@ -306,7 +327,7 @@ static void ffa_reset(void){
  ffa_clear_history();
  ffaDamagePending=0;memset(ffaPreparedId,0,sizeof(ffaPreparedId));ffaLane=ffaLastHostBind=0;ffaPriorId=ffaPriorAt=ffaRosterSeen=ffaCount=0;
  memset(ffaHistory,0,sizeof(ffaHistory));
- ffaAuraMask=-1;memset(ffaStock,0,sizeof(ffaStock));
+ ffaBotPending=0;ffaAuraMask=-1;memset(ffaStock,0,sizeof(ffaStock));
  memset(ffaLoadouts,0,sizeof(ffaLoadouts));
  ffaRootCount=ffaReplacement=ffaSwapFrame=0;
  ffaCold=getenv("BT3_CHECKPOINT_COLD_TEST") && getenv("BT3_CHECKPOINT_SWAP_TEST") &&

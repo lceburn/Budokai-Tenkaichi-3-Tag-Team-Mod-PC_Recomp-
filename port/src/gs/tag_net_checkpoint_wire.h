@@ -19,7 +19,7 @@ typedef struct {
  LjPeer player;
  Peer *owner;
  unsigned start,ticket,leave,stamp[128],nextChange,lastSample,groupUntil;
- unsigned char pad[128][6];
+ unsigned char pad[128][8]; /* buttons, sticks, validated taunt selection */
 } RelayStream;
 enum { RELAY_CAP=8, FFA_LANE_SHIFT=29, FFA_BACKFILL=2400 };
 static RelayStream streams[RELAY_CAP];
@@ -258,7 +258,7 @@ static void seat_packet(Peer *p,int type,const unsigned char *data,unsigned n){
  unsigned at;
  int dual=TagNet_DualSeat(),slot=dual && relay_owner(p)>=0?2+relay_owner(p):TagNet_RelayController();
  RelayStream *lane=&streams[slot>=2?slot-2:0];
- if(!seat_test() || phase!=4 || n!=(type==TN_SEAT_PAD?18:dual?16:12) || get32(data)!=roundId ||
+ if(!seat_test() || phase!=4 || n!=(type==TN_SEAT_PAD?20:dual?16:12) || get32(data)!=roundId ||
     !get32(data+4) || p->checkpointEpoch!=roundId || p->checkpointDone!=1)return;
  at=get32(data+8);
  if(!host && dual && type==TN_SEAT_OFFER && p==peers && relayWaiting &&
@@ -279,6 +279,9 @@ static void seat_packet(Peer *p,int type,const unsigned char *data,unsigned n){
  }else if(host && type==TN_SEAT_PAD && p==lane->owner && p->bootstrap && get32(data+4)==lane->ticket &&
           at>=lane->start && at>=have[slot] && at>=frame && at-frame<128 && lane->stamp[at%128]!=at){
   if(lane->leave || lane->groupUntil)return;
+  /* Reserved vacancy codes must never come from a player. */
+  unsigned selection=data[18]|((unsigned)data[19]<<8);
+  if(selection && !BtlEmote_ValidSelection(selection))return;
   /* Preserve already queued controls until the first absent frame. */
   if(independent_seat() && (data[12]&1)==0){lane->leave=at;return;}
   if(getenv("BT3_CHECKPOINT_PAD_AUDIT"))
@@ -292,15 +295,15 @@ static void seat_packet(Peer *p,int type,const unsigned char *data,unsigned n){
    if(at<=lane->lastSample)return;
    if(first<frame)first=frame;
    if(first<lane->nextChange)first=lane->nextChange;
-   if(first<at && lane->stamp[first%128]==first && memcmp(lane->pad[first%128],data+12,6)){
-    for(unsigned t=first;t<at;t++)if(lane->stamp[t%128]==t)memcpy(lane->pad[t%128],data+12,6);
+   if(first<at && lane->stamp[first%128]==first && memcmp(lane->pad[first%128],data+12,8)){
+    for(unsigned t=first;t<at;t++)if(lane->stamp[t%128]==t)memcpy(lane->pad[t%128],data+12,8);
     lane->nextChange=first+2;
     fprintf(stderr,"relay edge sample=%u apply=%u margin=%u\n",at,first,first-have[slot]);
    }else if(!lane->lastSample || at!=lane->lastSample+1 ||
-            memcmp(lane->pad[(at-1)%128],data+12,6))lane->nextChange=at+2;
+            memcmp(lane->pad[(at-1)%128],data+12,8))lane->nextChange=at+2;
    lane->lastSample=at;
   }
-  lane->stamp[at%128]=at;memcpy(lane->pad[at%128],data+12,6);
+  lane->stamp[at%128]=at;memcpy(lane->pad[at%128],data+12,8);
  }
 }
 static int manual_relay_slot(void){
@@ -308,7 +311,7 @@ static int manual_relay_slot(void){
         !getenv("BT3_CHECKPOINT_SEAT_SCRIPT") ? (int)relaySlot : -1;
 }
 static void seat_send(void){
- unsigned char msg[18],pad[PAD];unsigned offset,lead=24;
+ unsigned char msg[20],pad[PAD];unsigned offset,lead=24;
  const char *requested;
  int scripted;
  if(relayWaiting || !seat_test() || !relayStart || checkpointProofStatus!=1 || replayError || peers[0].feedDone<0)return;
@@ -354,11 +357,12 @@ static void seat_send(void){
   }
   put32(msg,roundId);put32(msg+4,relayTicket);put32(msg+8,relayNext++);
   memcpy(msg+12,pad,6);
+  memcpy(msg+18,pad+BTL_EMOTE_PAD_BYTE,2);
   /* Submit an obsolete ticket before the real first pad on the replacement
      socket. Accepting it would inject Triangle outside either script window. */
   if(TagNet_DualSeat() && relayTicket>2 && relayNext==relayStart+1 &&
      getenv("BT3_CHECKPOINT_STALE_PAD_TEST")){
-   unsigned char stale[18];memcpy(stale,msg,sizeof(stale));
+   unsigned char stale[sizeof(msg)];memcpy(stale,msg,sizeof(stale));
    stale[13]&=~16;
    /* Exercise the first two tickets and, on the second replacement, the retired third ticket. */
    for(unsigned old=1;old<=2+(relayTicket==4);old++){
@@ -405,7 +409,15 @@ static void seat_apply(int slot,unsigned at,unsigned char *pad){
  if(lane->stamp[at%128]!=at && getenv("BT3_CHECKPOINT_PAD_AUDIT"))
   fprintf(stderr,"relay gap seat=%d ticket=%u at=%u\n",slot,lane->ticket,at);
  if(lane->stamp[at%128]!=at || !Lj_OwnsFrame(&lane->seats,slot,roundId,lane->ticket,at))return;
- memcpy(pad,lane->pad[at%128],6);pad[0]|=9; /* no shared pause or select */
+ memcpy(pad,lane->pad[at%128],6);
+ memcpy(pad+BTL_EMOTE_PAD_BYTE,lane->pad[at%128]+6,2);
+ if(pad[16] || pad[17]){
+  static unsigned last[10];
+  unsigned value=pad[16]+256u*pad[17];
+  if(last[slot]!=value)fprintf(stderr,"FFA taunt seat=%d selection=%u\n",slot,value);
+  last[slot]=value;
+ }
+ pad[0]|=9; /* no shared pause or select */
  if(!(pad[1]&16) && TagNet_DualSeat())fprintf(stderr,"dual shot seat=%d at=%u\n",slot,at);
  if(!(pad[1]&16))fprintf(stderr,"seat relay: TRIANGLE at=%u\n",at);
 }
@@ -450,12 +462,16 @@ static int checkpoint_wire_schemas(const TcTransferInfo *info,const unsigned cha
    const unsigned char *aura=plan.part[TC_BP_AURA].data;
    if(cw32(r+12)>10 || plan.part[TC_BP_AURA].bytes<64 || memcmp(aura,"TCAU0001",8) || cw32(aura+12)!=cw32(r+12))return 0;
    size_t offset=32;
+   ffaBotPending=0;
    for(unsigned i=0;i<cw32(r+12);i++){
     const unsigned char *actor=r+offset;
     if(memcmp(actor+32,"TCFC0003",8))return 0;
     unsigned variant=cw32(actor+32+32+140*4+0x20);
     if(variant>1)return 0;
     ffaModel[i]=cw32(actor+4);ffaCostume[i]=cw32(actor+8);
+    if(ffaModel[i]<250 && ffaModel[i]!=(unsigned)config.chara[i] &&
+       (i<2 || i>=2+relay_count() || !ffa_at(info->boundary,NULL,i-2)))
+     ffaBotPending|=1u<<i;
     pending|=variant<<i;
     offset+=cw32(actor+24);
    }

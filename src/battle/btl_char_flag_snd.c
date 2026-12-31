@@ -174,6 +174,20 @@ void BtlCharSnd_StopUnrequestedLoops(BtlFlagChr *chr) {
 }
 
 /* Volume (0..0x80) and pan (-0x40..0x40) of a sound at pos for the battle camera; centred at 0x40 in split screen. */
+#ifdef PORT
+#include "../../port/src/port_host.h"
+/* The dedicated player camera exists only during draw. Keep the last
+ * presented listener local, outside rollback and checkpoint state. */
+PORT_HOST static Mtx44 listenerView;
+PORT_HOST static int listenerValid;
+void BtlCharSnd_RememberView(void) {
+    extern int gPortResim, TagNet_FfaListener(void);
+    if (gPortResim) return;
+    listenerValid = gBtlCamView && TagNet_FfaListener();
+    if (listenerValid) listenerView = gBtlCamView->world2view2;
+}
+#endif
+
 void BtlCharSnd_CalcVolPan(Vec4 *pos, s32 *vol, s32 *pan, f32 near, f32 far) {
     Vec4 d;
     Vec4 fwd;
@@ -183,12 +197,17 @@ void BtlCharSnd_CalcVolPan(Vec4 *pos, s32 *vol, s32 *pan, f32 near, f32 far) {
     s32 v;
     s32 p;
 
+#ifdef PORT
+    if (listenerValid) {
+        Mtx_InverseRT(&cam, &listenerView);
+    } else
+#endif
     if (Battle_IsSplitScreen()) {
         *vol = 0x40;
         *pan = 0;
         return;
     }
-    Mtx_InverseRT(&cam, &gBtlCamView->world2view2);
+    else Mtx_InverseRT(&cam, &gBtlCamView->world2view2);
     Vec4_Sub(&d, pos, (Vec4 *)cam.m[3]);
     dist = Vec3_Length(&d);
     Vec4_Copy(&fwd, (Vec4 *)cam.m[2]);
@@ -213,6 +232,9 @@ void BtlCharSnd_CalcVolPan(Vec4 *pos, s32 *vol, s32 *pan, f32 near, f32 far) {
 
 /* Empties the request slots and every fighter's sound slots (the request count is left alone). */
 void BtlCharSnd_Init(void) {
+#ifdef PORT
+    listenerValid = 0;
+#endif
     BtlFlagSndReq *requests = sound_requests();
     s32 *count = sound_count();
     s32 i;

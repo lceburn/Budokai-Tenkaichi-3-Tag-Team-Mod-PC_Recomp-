@@ -244,7 +244,7 @@ static void server_reload(int next,int actor){
         reloading=-1;
         BtlChar_Place(c,&editPosition,&editRotation,BtlStage_FindZoneNear(-1,&editPosition));
         BtlChar_PoseToObj(c,1);BtlAiMgr_ResetSide(actor);
-        BtlObj_Get(BattleSide_GetObjId(actor))->active=1;
+        BtlObj_Get(BattleSide_GetObjId(actor))->active=!off_field(actor);
     }
 }
 void TagLobby_Update(void) {
@@ -259,7 +259,13 @@ void TagLobby_Update(void) {
         }
         for(i=0;i<TagTeam_Count();i++){
             unsigned bit=1u<<i;
-            if(next&bit)BtlObj_Get(BattleSide_GetObjId(i))->active=0;
+            if(next&bit){
+                if(!(ffaVacant&bit)){
+                    extern void BtlScene_ResetCharacter(s32);
+                    BtlScene_ResetCharacter(BattleSide_GetObjId(i));
+                }
+                BtlObj_Get(BattleSide_GetObjId(i))->active=0;
+            }
             else if((ffaVacant&bit) && reloading!=i)BtlObj_Get(BattleSide_GetObjId(i))->active=1;
         }
         ffaVacant=next;TagNet_FfaFieldReport(next);
@@ -268,8 +274,9 @@ void TagLobby_Update(void) {
         extern s32 TagNet_FfaReplacement(s32);
         extern int TagNet_FfaDamagePending(void);
         int mask=TagNet_FfaDamagePending();
-        for(i=2;i<10 && i<TagTeam_Count();i++){
+        for(i=0;i<10 && i<TagTeam_Count();i++){
             s32 next=TagNet_FfaReplacement(i),actor=TagTeam_ControlActor(i);
+            if(reloading==actor && actor>=0)next=ffaLoadingKey;
             if(next)server_reload(next,actor);
             if(actor>=0 && actor<15 && next)mask&=~(1<<actor);
         }

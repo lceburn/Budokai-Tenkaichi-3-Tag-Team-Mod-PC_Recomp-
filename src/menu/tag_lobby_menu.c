@@ -77,7 +77,7 @@ void TagLobbyMenu_Draw(void) {
                 else sprintf(label,"%s",ui.choice==3?"No selection":"Default");
                 Ps_Text(392,174,label,.68f,205,1);
                 Ps_Text(392,215,"Left / Right to choose",.58f,207,3);
-                if(ui.choice==6 || (ui.choice==2 && id>=0))
+                if(ui.choice==6)
                     Ps_Text(256,400,"Confirm restarts the match and resets scores. Players reconnect.",.59f,476,3);
             }
         }

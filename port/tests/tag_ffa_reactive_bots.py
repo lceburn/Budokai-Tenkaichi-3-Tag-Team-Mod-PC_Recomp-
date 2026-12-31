@@ -11,6 +11,7 @@ probe = r'''
 #include <string.h>
 #include <assert.h>
 #define TN_PLAYERS 10
+static unsigned botReturn[TN_PLAYERS];
 static const unsigned char idle[]={255,255,128,128,128,128};
 static int TagNet_PersistentFfa(void){return 1;}
 ''' + code[start:end] + r'''
@@ -22,6 +23,8 @@ int main(void){
         for(int i=0;i<5;i++){
             TagNet_FfaClose(i,range);
             preview_bot(i,now,pad,now/2);
+            assert(pad[14]==(i==1?250:i==4?1:0));
+            assert(pad[15]==(pad[14]?0xb0:0));
             unsigned buttons=255-pad[1];
             if(i==4){assert(pad[16]==250 && pad[17]==206);continue;}
             if(i==3 || !range){assert(!memcmp(idle,pad,6));continue;}
@@ -38,7 +41,7 @@ int main(void){
 '''
 with tempfile.TemporaryDirectory() as directory:
     dest=Path(directory)
-    (dest/'bots.bin').write_bytes(bytes([15,0,1,0,1,2,3,1,1,1,1,1,1]))
+    (dest/'bots.bin').write_bytes(bytes([15,0,1,0,1,2,3,1,1,1,1,1,1,0,250,0,0,1,0,0,0,0,0]))
     subprocess.run(['gcc','-std=c99','-x','c','-','-o',str(dest/'probe')],input=probe,text=True,check=True)
     result=subprocess.run([str(dest/'probe')],env=dict(os.environ,BT3_FFA_BOTS=str(dest/'bots.bin')),stderr=subprocess.PIPE)
     result.check_returncode()

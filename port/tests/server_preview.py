@@ -148,23 +148,16 @@ def main():
                 wait_for_match(ip,True)
                 continue
             if 'FFA_NEXT_BOTS' in os.environ and '--starting-bots' in args:
-                order=[i for i in range(10 if choice=='3' else 5) if i not in (2,3,4)]+[2,3,4]
-                previous=roster.copy()
                 bots=[]
+                roster[:]=[-1]*10
                 for entry in filter(None,os.environ.pop('FFA_NEXT_BOTS').split(',')):
-                    seat,level=entry.split(':')
-                    roster[len(bots)]=previous[order.index(int(seat))]
+                    fighter,level=entry.split(':')
+                    roster[len(bots)]=int(fighter)
                     bots.append(level)
-                if isinstance(action,tuple) and action[0]=='newbot':
-                    roster[len(bots)]=action[1]
-                    bots.append('normal')
-                    action='restart'
                 args[args.index('--starting-bots')+1:]=bots
             if isinstance(action,tuple) and action[0]=='map':
                 stage=action[1]
                 print('Changing to map',stage,flush=True)
-            elif isinstance(action,tuple) and action[0]=='fighter':
-                roster[action[1]]=action[2]
             elif action!='restart':
                 if role=='host' and owner:path.unlink(missing_ok=True)
                 return
