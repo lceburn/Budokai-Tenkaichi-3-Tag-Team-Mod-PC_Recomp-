@@ -2744,7 +2744,7 @@ static bool dedicated_loading() {
     int stage=TagNet_LoadingArena();
     if(stage!=cached){
         if(image) Ui_TextureFree(image);
-        image=stage<0?nullptr:DedicatedStageTexture(stage);
+        image=(stage<0 || stage==99)?nullptr:DedicatedStageTexture(stage);
         if(stage<0 && cached>=0)fprintf(stderr,"FFA arena revealed %d\n",cached);
         cached=stage;
         if(stage>=0) fprintf(stderr,"FFA loading arena %d image=%d\n",stage,image!=nullptr);
@@ -2756,7 +2756,7 @@ static bool dedicated_loading() {
     if(image)dl->AddImage(ImTextureRef((ImTextureID)(intptr_t)image),ImVec2(0,0),size);
     float h=size.y*.15f;
     dl->AddRectFilled(ImVec2(0,size.y-h),size,IM_COL32(10,16,36,225));
-    dl->AddText(ImGui::GetFont(),h*.32f,ImVec2(size.x*.045f,size.y-h*.81f),IM_COL32(255,215,100,255),DedicatedStageName(stage));
+    dl->AddText(ImGui::GetFont(),h*.32f,ImVec2(size.x*.045f,size.y-h*.81f),IM_COL32(255,215,100,255),stage==99?"Connecting to server...":DedicatedStageName(stage));
     const char *dots[]={"Loading match","Loading match.","Loading match..","Loading match..."};
     dl->AddText(ImGui::GetFont(),h*.20f,ImVec2(size.x*.045f,size.y-h*.40f),IM_COL32_WHITE,dots[(SDL_GetTicks()/350)%4]);
     return true;

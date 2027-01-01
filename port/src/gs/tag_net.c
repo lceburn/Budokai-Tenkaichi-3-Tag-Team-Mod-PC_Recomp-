@@ -266,7 +266,8 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
         if(swprintf(command+offset,MAX_PATH+192-offset,L" --embed %llu,%lu",
            (unsigned long long)(uintptr_t)parent,GetCurrentProcessId())<0)return 0;
     }
-    if(!CreateProcessW(path,command,NULL,NULL,FALSE,parent?CREATE_NO_WINDOW:CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi))return 0;
+    if(parent)SetPropW(parent,L"TagTeam.PendingMap",(HANDLE)(uintptr_t)100);
+    if(!CreateProcessW(path,command,NULL,NULL,FALSE,parent?CREATE_NO_WINDOW:CREATE_NEW_CONSOLE,NULL,NULL,&si,&pi)){if(parent)RemovePropW(parent,L"TagTeam.PendingMap");return 0;}
     CloseHandle(pi.hThread);*running=pi.hProcess;
     fprintf(stderr,"Dedicated preview started pid=%lu\n",(unsigned long)pi.dwProcessId);
     if(parent){
@@ -281,7 +282,7 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
             }
             if(!IsWindow(parent))return 0;
             int stage=(int)(uintptr_t)GetPropW(parent,L"TagTeam.PendingMap");
-            if(stage<0 || stage>99)stage=0;
+            if(stage<0 || stage>100)stage=0;
             SDL_SetAtomicInt(&transferStage,stage);
             if(stage){
                 if(!pendingSince)pendingSince=SDL_GetTicks();
