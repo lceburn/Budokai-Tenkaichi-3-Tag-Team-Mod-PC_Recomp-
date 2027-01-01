@@ -1115,11 +1115,14 @@ int TagNet_FfaPostKo(void){
  return 0;
 }
 static TagFfaBoard ffaBoard;
+static char ffaNames[TN_PLAYERS][128];
+static int ffaNamed[TN_PLAYERS];
 static unsigned ffaSequence;
 static void ffa_broadcast_score(int,int);
 int TagNet_FfaBoard(TagFfaBoard *out){
  SDL_LockSpinlock(&uiLock);
  *out=ffaBoard;
+ memcpy(out->names,ffaNames,sizeof(ffaNames));
  SDL_UnlockSpinlock(&uiLock);
  return out->count!=0;
 }
@@ -2054,6 +2057,23 @@ void TagNet_FfaFormReport(int actor,int key,int current,int action,int blast){
         last[actor]=current;selection[actor]=key;
     }
 }
+/* Refresh from the live binding, including rollback and seat reuse. */
+void TagNet_FfaLabel(int actor,int key){
+ if((unsigned)actor>=TN_PLAYERS || (unsigned)actor>=TN_FIGHTERS)return;
+ int id=!key?config.chara[actor]:(unsigned)key-FFA_BOT_KEY<250?key-FFA_BOT_KEY:
+        (unsigned)key-FFA_STOCK_KEY<FFA_SELECTIONS?ffaStock[key-FFA_STOCK_KEY].chara:key;
+ if(ffaNamed[actor]==id+1)return;
+ const char *name=PortGame_CharacterName(id);
+ if(!name || !*name)return;
+ char label[128];
+ snprintf(label,sizeof(label),"%s",name);
+ for(char *s=label;*s;s++)if((unsigned char)*s<32 || *s==127)*s=' ';
+ SDL_LockSpinlock(&uiLock);
+ snprintf(ffaNames[actor],sizeof(ffaNames[actor]),"%s",label);
+ ffaNamed[actor]=id+1;
+ SDL_UnlockSpinlock(&uiLock);
+ fprintf(stderr,"FFA label seat=%d name=%s\n",actor,label);
+}
 void TagNet_FfaFieldReport(unsigned mask){
     static unsigned last=~0u;
     if(mask!=last){fprintf(stderr,"FFA vacant actors mask=%u frame=%u\n",mask,frame);last=mask;}
@@ -2157,9 +2177,12 @@ static void handle(Peer *p,int type,const unsigned char *data,unsigned n) {
     unsigned i;
     /* Dedicated readiness probe, before assigning a peer or starting a
        transfer. A listening socket alone does not imply a joinable match. */
-    if(host && !p->hello && type==0x4646413f && !n && TagNet_PersistentFfa()){
+    if(host && !p->hello && (type==0x4646413f || type==0x4646414d) && !n && TagNet_PersistentFfa()){
         int ready=phase==4 && checkpointLatest && checkpointLatest->info.epoch==roundId;
-        send_packet(p,ready?0x46464121:0x4646412e,NULL,0);
+        if(ready && type==0x4646414d){
+            unsigned char map[4];put32(map,config.stage);
+            send_packet(p,0x46464121,map,sizeof(map));
+        }else send_packet(p,ready?0x46464121:0x4646412e,NULL,0);
         return;
     }
     if(!p->hello && type!=TN_HELLO && !(!host && type==TN_REJECT))return;
@@ -2887,7 +2910,7 @@ close_menu:
         if(checkingSave){TagNet_TestCheck(offlineSaveHash==TagOnline_SaveFingerprint(),2600);checkingSave=0;}
         return 0;
     }
-    ffaSequence=0;SDL_LockSpinlock(&uiLock);memset(&ffaBoard,0,sizeof(ffaBoard));SDL_UnlockSpinlock(&uiLock);
+    ffaSequence=0;SDL_LockSpinlock(&uiLock);memset(&ffaBoard,0,sizeof(ffaBoard));memset(ffaNames,0,sizeof(ffaNames));memset(ffaNamed,0,sizeof(ffaNamed));SDL_UnlockSpinlock(&uiLock);
     SDL_SetAtomicInt(&receiverPace,0);
     memset(botReturn,0,sizeof(botReturn));memset(ffaKo,0,sizeof(ffaKo));memset(ffaKills,0,sizeof(ffaKills));memset(ffaDeaths,0,sizeof(ffaDeaths));
     frame=live=checked=sentDigest=0;memset(have,0,sizeof(have));TagNet_Watch(0,0);

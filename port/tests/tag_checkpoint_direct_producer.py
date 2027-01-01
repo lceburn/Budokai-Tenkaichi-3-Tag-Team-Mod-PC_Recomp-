@@ -239,23 +239,31 @@ def contain_local_demo():
   k.CloseHandle(job)
   raise c.WinError(error)
 
-def preview_scores(line, board):
+def preview_scores(line, board, names=None):
  """Display confirmed per-fighter totals. Unattributed deaths grant no kill."""
+ names=names if names is not None else {}
+ def label(i):return names.get(i,f'Fighter {i+1}')
+ match=re.fullmatch(rb'FFA label seat=([0-9]) name=(.{1,127})',line.strip())
+ if match:
+  name=match[2].decode('utf-8','replace')
+  names[int(match[1])]=''.join(ch for ch in name if ch.isprintable())
+  return
  m=re.fullmatch(rb'FFA score frame=(\d+) killer=(-?\d+) victim=(\d+) kills=(\d+) deaths=(\d+)',line.strip())
  if not m:return
  frame,killer,victim,kills,deaths=map(int,m.groups())
  board.setdefault(victim,[0,0])[1]=deaths
  if killer>=0:
   board.setdefault(killer,[0,0])[0]=kills
-  print(f'Fighter {killer+1} knocked out Fighter {victim+1}',flush=True)
- else:print(f'Fighter {victim+1} was knocked out',flush=True)
- print('Kills / deaths   '+'   '.join(f'Fighter {i+1}  {k}/{d}' for i,(k,d) in sorted(board.items())),flush=True)
+  print(f'{label(killer)} knocked out {label(victim)}',flush=True)
+ else:print(f'{label(victim)} was knocked out',flush=True)
+ print('Kills / deaths   '+'   '.join(f'{label(i)}  {k}/{d}' for i,(k,d) in sorted(board.items())),flush=True)
 
 class PreviewConsole:
  """A nonblocking host prompt. Never pass user input to a shell."""
  def __init__(self,board,controls=None):
   self.maps=(1,2)
   self.board=board
+  self.names={}
   self.seats=set()
   self.command=None
   self.controls=controls
@@ -415,7 +423,7 @@ class PreviewConsole:
    if cmd=='players':
     print('Assigned fighter slots:',', '.join(str(s+1) for s in sorted(self.seats)) or 'none',flush=True)
    elif cmd=='scores':
-    for i,(k,d) in sorted(self.board.items()):print(f'Fighter {i+1}   {k} kills   {d} deaths',flush=True)
+    for i,(k,d) in sorted(self.board.items()):print(f'{self.names.get(i, f"Fighter {i+1}")}   {k} kills   {d} deaths' ,flush=True)
    elif cmd:self.bot_command(cmd)
   elif key=='\b' and self.command:
    self.command=self.command[:-1]
@@ -897,7 +905,7 @@ def run_session(a,retry=False):
        for line in events:
         if not line.endswith(b'\n'):break
         score_offset+=len(line)
-        if line.startswith(b'FFA score '):preview_scores(line,board)
+        if line.startswith((b'FFA score ',b'FFA label ')):preview_scores(line,board,console.names)
         elif line.startswith((b'FFA queue promote ',b'FFA distribution complete ',b'checkpoint fresh wire: PUBLISHED ',b'checkpoint periodic refusal: PASS frame=',b'tagnet: frame ')):
          console.event(line)
         elif line.startswith((b'dual offer ',b'dual drop ')):

@@ -2787,15 +2787,16 @@ static void ffa_board_draw() {
         for (unsigned i=0;i<b.count;i++) {
             if (!ffaExpanded && i!=b.mine) continue;
             ImGui::TextColored(i==b.mine ? ImVec4(.43f,1,.92f,1) : ImVec4(1,1,1,1),
-                               "Fighter %u%s   %u / %u",i+1,i==b.mine?" (you)":"",b.kills[i],b.deaths[i]);
+                               "%s%s   %u / %u",b.names[i][0]?b.names[i]:"Joining...",i==b.mine?" (you)":"",b.kills[i],b.deaths[i]);
         }
     }
     ImGui::End();
     if (!b.victim || SDL_GetTicks()-b.when>=3500) return;
     ImGui::SetNextWindowPos(ImVec2(size.x*.5f,size.y*.19f),ImGuiCond_Always,ImVec2(.5f,0));
     if (ImGui::Begin("##ffa_ko", nullptr, flags)) {
-        if (b.killer) ImGui::Text("Fighter %u knocked out Fighter %u",b.killer,b.victim);
-        else ImGui::Text("Fighter %u was knocked out",b.victim);
+        const char *victim=b.victimName[0]?b.victimName:b.names[b.victim-1];
+        if (b.killer) ImGui::Text("%s knocked out %s",b.killerName[0]?b.killerName:b.names[b.killer-1],victim);
+        else ImGui::Text("%s was knocked out",victim);
     }
     ImGui::End();
 }

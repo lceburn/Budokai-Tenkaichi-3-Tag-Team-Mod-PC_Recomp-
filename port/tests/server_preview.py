@@ -8,19 +8,40 @@ import sys
 import tempfile
 
 
-def wait_for_match(ip,restarting=False):
+def announce_map(parent,stage):
+    import ctypes as ct
+    hwnd,pid=map(int,parent.split(','))
+    window=ct.c_void_p(hwnd)
+    owner=ct.c_ulong()
+    user=ct.windll.user32
+    if not user.GetWindowThreadProcessId(window,ct.byref(owner)) or owner.value!=pid:
+        raise SystemExit(17)
+    if not user.SetPropW(window,'TagTeam.PendingMap',ct.c_void_p(stage+1)):
+        raise SystemExit(17)
+
+
+def wait_for_match(ip,restarting=False,parent=None):
     # Query only the supplied endpoint. Refuse unrelated services and wait
     # for an actual checkpoint during a coordinated restart.
     deadline=time.monotonic()+(90 if restarting else 15)
     while True:
         try:
             with socket.create_connection((str(ip),19358),timeout=4) as conn:
-                conn.sendall(bytes((0,0,0,8))+b'FFA?')
+                conn.sendall(bytes((0,0,0,8))+(b'FFAM' if parent else b'FFA?'))
                 response=b''
                 while len(response)<8:
                     part=conn.recv(8-len(response))
                     if not part:raise ConnectionError('No server reply')
                     response+=part
+                if parent and response==bytes((0,0,0,12))+b'FFA!':
+                    while len(response)<12:
+                        part=conn.recv(12-len(response))
+                        if not part:raise ConnectionError('Missing map')
+                        response+=part
+                    stage=int.from_bytes(response[8:],'big')
+                    if stage>=99:raise SystemExit(17)
+                    announce_map(parent,stage)
+                    return
                 if response==bytes((0,0,0,8))+b'FFA!':return
                 if response!=bytes((0,0,0,8))+b'FFA.':raise SystemExit(17)
         except OSError:
@@ -99,7 +120,7 @@ def main():
                ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','127.0.0.0/8')):
         raise ValueError('Use a private LAN or VPN address.')
     # Fail before opening a black embedded view on an unreachable LAN IP.
-    if role=='player':wait_for_match(ip)
+    if role=='player':wait_for_match(ip,parent=os.environ.get('FFA_PARENT_WINDOW'))
     data=root/'gamedata'
     if not (data/'native-roster.tsv').is_file():
         raise ValueError('Finish normal game setup first.')

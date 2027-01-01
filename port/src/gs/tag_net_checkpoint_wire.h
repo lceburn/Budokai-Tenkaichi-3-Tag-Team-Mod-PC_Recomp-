@@ -89,6 +89,8 @@ static void ffa_receive_score(Peer *p,const unsigned char *msg,unsigned n){
  if(ffaBoard.count && seq<=ffaBoard.sequence){SDL_UnlockSpinlock(&uiLock);return;}
  if(victim){
   b.killer=killer;b.victim=victim;b.when=SDL_GetTicks();
+  if(killer)memcpy(b.killerName,ffaNames[killer-1],sizeof(b.killerName));
+  memcpy(b.victimName,ffaNames[victim-1],sizeof(b.victimName));
  }
  ffaBoard=b;
  SDL_UnlockSpinlock(&uiLock);

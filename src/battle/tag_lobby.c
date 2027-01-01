@@ -265,6 +265,10 @@ void TagLobby_Update(void) {
         for(i=0;i<TagTeam_Count();i++){
             int actor=TagTeam_ControlActor(i);
             if((unsigned)actor<10 && TagNet_FfaVacant(i))next|=1u<<actor;
+            else if((unsigned)actor<TL_ACTORS){
+                extern void TagNet_FfaLabel(int,int);
+                TagNet_FfaLabel(actor,ffaBoundKey[actor]);
+            }
         }
         for(i=0;i<TagTeam_Count();i++){
             unsigned bit=1u<<i;

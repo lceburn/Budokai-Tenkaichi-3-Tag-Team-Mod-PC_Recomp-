@@ -96,11 +96,24 @@ class PreviewTest(unittest.TestCase):
             sock.recv.side_effect=[bytes([0,0,0,8])+b'FFA.',bytes([0,0]),bytes([0,8])+b'FFA!']
             preview.wait_for_match('127.0.0.1')
             self.assertEqual(connect.call_count,2)
+            with patch.object(preview,'announce_map') as announce:
+                sock.recv.side_effect=[bytes([0,0,0,12])+b'FFA!',bytes(2),bytes([0,60])]
+                preview.wait_for_match('127.0.0.1',parent='12,34')
+                announce.assert_called_once_with('12,34',60)
+                sock.recv.side_effect=[bytes([0,0,0,12])+b'FFA!',bytes([0,0,0,99])]
+                with self.assertRaises(SystemExit):preview.wait_for_match('127.0.0.1',parent='12,34')
+                self.assertEqual(announce.call_count,1)
             sock.recv.side_effect=[b'unrelated']
             with self.assertRaises(SystemExit) as failure:preview.wait_for_match('127.0.0.1')
             self.assertEqual(failure.exception.code,17)
             connect.side_effect=TimeoutError()
             with self.assertRaises(SystemExit):preview.wait_for_match('127.0.0.1')
+
+    def test_score_names(self):
+        names={}
+        for msg in (b'0 name=Old',b'1 name=Stock',b'0 name=Custom Name'):
+            preview_scores(b'FFA label seat='+msg,{},names)
+        self.assertEqual(names,{0:'Custom Name',1:'Stock'})
 
     def test_host_menu(self):
         prompt=PreviewConsole({i:[0,0] for i in range(5)})

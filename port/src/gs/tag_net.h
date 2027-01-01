@@ -101,6 +101,7 @@ void TagNet_Status(TagNetStatus *out);
 typedef struct TagFfaBoard {
  unsigned count,mine,sequence,killer,victim,kills[TN_PLAYERS],deaths[TN_PLAYERS];
  unsigned long long when;
+ char names[TN_PLAYERS][128],killerName[128],victimName[128];
 } TagFfaBoard;
 int TagNet_FfaBoard(TagFfaBoard *out);
 void TagNet_Start(int role,const char *address,int port);
