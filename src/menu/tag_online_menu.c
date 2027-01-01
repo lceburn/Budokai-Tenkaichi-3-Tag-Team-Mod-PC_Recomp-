@@ -35,7 +35,7 @@ void TagOnlineMenu_Open(void);
 void TagOnlineMenu_Close(void);
 static char serverEntry[64];
 static s32 botFighter[10]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
-static u32 serverIp=0x7f000001,botLevels=0x55555;
+static u32 serverIp=0x7f000001,botLevels=0x9249249;
 static s32 capacity=5,startingBots=2,serverMap=2;
 extern int TagNet_OpenDedicated(unsigned,unsigned,int,unsigned,unsigned);
 extern unsigned TagNet_DedicatedFavorite(unsigned);
@@ -203,14 +203,15 @@ static void remove_slot(s32 id) {
 }
 static void launchPreview(s32 role,s32 fighter,TsMember *member) {
     TlLoadout selected={0};s32 k;
-    u32 setup=role|((capacity==10)<<2)|((serverMap==2)<<3)|(startingBots<<4)|(botLevels<<8);
+    u32 setup=role|((capacity==10)<<2)|((serverMap==2)<<3)|(startingBots<<4);
     s32 result;
     if(member){
         selected.costume=member->color;
         for(k=0;k<8;k++)selected.items[k]=member->items.id[k];
     }
     {
-        s32 maps[140];
+        s32 maps[150];
+        for(k=0;k<10;k++)maps[140+k]=(botLevels>>(3*k))&7;
         for(k=0;k<10;k++)maps[130+k]=botFighter[k];
         maps[0]=serverMap;maps[1]=dedicated_choices(maps+2);
         result=TagNet_OpenDedicated(serverIp,setup,fighter,(u32)&selected,(u32)maps);
@@ -237,9 +238,8 @@ static void connect(void) {
     if(n!=3 || !digits || (address[i] && address[i]!=':')){say("Enter the host's IPv4 address, such as 192.168.1.5:7001");return;}
     for(n=0;n<4;n++)if(ip[n]>255){say("Each part of the address must be between 0 and 255.");return;}
     if(connectRole==4){
-        if(j || !(ip[0]==127 || ip[0]==10 || (ip[0]==192 && ip[1]==168) ||
-            (ip[0]==172 && ip[1]>=16 && ip[1]<=31) || (ip[0]==100 && ip[1]>=64 && ip[1]<=127))){
-            say("Enter a private LAN or VPN address without a port.");return;
+        if(j || !ip[0] || ip[0]>=224 || (ip[0]==169 && ip[1]==254)){
+            say("Enter a host IPv4 address without a port.");return;
         }
         serverIp=((u32)ip[0]<<24)|(ip[1]<<16)|(ip[2]<<8)|ip[3];go(DEDICATED,0);return;
     }
@@ -271,8 +271,8 @@ static void activate(s32 id) {
         }
         if(id==2)startingBots=(startingBots+1)%(capacity+1);
         if(id>=3 && id<3+startingBots){
-            s32 shift=2*(id-3);
-            botLevels=(botLevels&~(3u<<shift))|((((botLevels>>shift)+1)&3)<<shift);
+            s32 shift=3*(id-3);
+            botLevels=(botLevels&~(7u<<shift))|(((((botLevels>>shift)&7)+1)%6)<<shift);
         }
         if(id==13)launchPreview(0,0,NULL);
         if(id==14)go(DEDICATED,3);
@@ -486,13 +486,13 @@ static void home(void) {
     else {left(209,277,"Practice together between matches.",0.67f,258,3);left(209,304,"Take a player slot at team setup, or watch.",0.58f,258,2);}
     button(4,190,333,294,30,"Dedicated Server (Preview)",1);
     button(3,24,363,140,30,"Back",1);
-    text(328,378,"Private LAN / VPN only for the server preview.",0.58f,300,3);
+    text(328,378,"Host on local IP. Join by LAN or public IP.",0.58f,300,3);
 }
 static void dedicated(void) {
     char s[80],ip[32];s32 i;
-    static char levels[][20]={"Easy","Normal","Hard","No action / Idle"};
+    static char levels[][20]={"Easy","Normal","Hard","Very Hard","Z Hard","No action / Idle"};
     if(page==DEDICATED){
-        heading("DEDICATED SERVER","PRIVATE LAN / VPN   -   TCP 19358");
+        heading("DEDICATED SERVER","LAN / INTERNET   -   TCP 19358");
         formatIp(ip);sprintf(s,"Server IP    %s",ip);button(0,48,96,416,36,s,1);
         button(1,48,140,204,30,"Save favorite",1);button(2,260,140,204,30,"Load favorite",1);
         button(3,48,186,416,40,"Set up a server",1);
@@ -508,7 +508,7 @@ static void dedicated(void) {
         for(i=0;i<startingBots;i++){
             char fighterName[40]="Default";
             if(botFighter[i]>=0)name(0,botFighter[i],fighterName,sizeof(fighterName));
-            sprintf(s,"%d  %s  /  %s",i+1,fighterName,levels[(botLevels>>(2*i))&3]);
+            sprintf(s,"%d  %s  /  %s",i+1,fighterName,levels[(botLevels>>(3*i))&7]);
             button(3+i,36+224*(i%2),138+37*(i/2),216,32,s,1);
         }
         text(256,330,"L1 / R1: change bot fighter    Confirm: change difficulty",.62f,435,3);

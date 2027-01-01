@@ -253,6 +253,10 @@ int TagNet_OpenDedicated(unsigned ip,unsigned setup,int fighter,unsigned address
             offset=wcslen(command);
             if(swprintf(command+offset,MAX_PATH+768-offset,L",%d",maps[130+i])<0)return 0;
         }
+        for(int i=0;i<10;i++){
+            offset=wcslen(command);
+            if(swprintf(command+offset,MAX_PATH+768-offset,L",%d",maps[140+i])<0)return 0;
+        }
     }
     si.cb=sizeof(si);
     HWND parent=NULL;
