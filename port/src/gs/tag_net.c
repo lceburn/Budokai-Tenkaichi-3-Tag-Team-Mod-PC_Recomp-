@@ -1306,6 +1306,7 @@ static int spectators(void) {
 /* Keep the loading picture through local fighter replacement. This clock
    only affects the UI. Catch-up, admission and the match keep running. */
 static Uint64 ffaRevealAt,ffaModelReadyAt;
+static int ffa_seat_settled(void);
 static int ffa_loading_arena(void){
     if(!checkpointObserver || phase<3 || config.stage<0 || config.stage>=99 ||
        !getenv("BT3_PERSISTENT_FFA")){
@@ -1321,7 +1322,11 @@ static int ffa_loading_arena(void){
     if(!ffaRevealAt)ffaRevealAt=now+2000;
     /* Fighter admission can finish after replay. Allow two tenths for
        the first settled pose. Already prepared seats may skip rebinding. */
-    if(now<ffaRevealAt+6000 && (!ffaModelReadyAt || now<ffaModelReadyAt))return config.stage;
+    if(ffaModelReadyAt){
+        if(now<ffaModelReadyAt)return config.stage;
+    }else if(now<ffaRevealAt+6000 || (now<ffaRevealAt+90000 && !ffa_seat_settled())){
+        return config.stage;
+    }
     return now<ffaRevealAt?config.stage:-1;
 }
 static int loadingArena = -1;
@@ -1951,6 +1956,13 @@ static void custom_tick(void) {
     custom_assets_tick();
 }
 #include "tag_net_checkpoint_wire.h"
+/* A busy room may offer a seat well after replay. For an already prepared
+   model with no bind callback, wait until the local simulation has actually
+   passed its control frame before using the time-based fallback. */
+static int ffa_seat_settled(void){
+    return relayStart && !relayWaiting && frame>=replayBase &&
+           replayTail.boundary+(frame-replayBase)>=relayStart+24;
+}
 
 /* Only poll on generation of new local inputs. Replay/rollback uses
    the recorded pad bytes and never needs the host's console settings. */
@@ -1958,9 +1970,33 @@ static int ffa_bot_owned(int slot){
     if(slot<2)return slot==role;
     return host && (slot>=2+(int)relay_count() || !streams[slot-2].owner);
 }
-static int previewClose[TN_PLAYERS];
-void TagNet_FfaClose(int slot,int nearTarget){
-    if((unsigned)slot<TN_PLAYERS)previewClose[slot]=nearTarget;
+/* Only producers think. The native record travels with the same input
+   history as human controls, so spectators and rollback never run AI. */
+static unsigned char botOutput[10][6];
+static int botSetting[10];
+void TagNet_BotTrace(int slot,int level,int transform){
+    static int seen[10];
+    if((unsigned)slot<10 && seen[slot]!=level+1){
+        seen[slot]=level+1;
+        fprintf(stderr,"FFA native think slot=%d level=%d transform=%d\n",slot,level,transform);
+    }
+}
+int TagNet_BotLevel(int slot){
+ if((unsigned)slot>=10 || !botSetting[slot] || !ffa_bot_owned(slot))return -1;
+ memset(botOutput[slot],0,6);
+ return botSetting[slot]-1;
+}
+void TagNet_BotOutput(int slot,unsigned buttons,int x,int y){
+ unsigned char *b=botOutput[slot];
+ put32(b,buttons);b[4]=(unsigned char)(x+127);b[5]=(unsigned char)(y+127);
+}
+int TagNet_BotInput(int slot,unsigned *buttons,float *x,float *y){
+ unsigned char p[PAD];
+ if((unsigned)slot>=10 || !TagNet_PersistentFfa())return 0;
+ TagNet_Input(slot,p);
+ if(p[16]!=0xa1 || p[17]!=0xb7)return 0;
+ *buttons=get32(p+8);*x=((int)p[12]-127)/127.f;*y=((int)p[13]-127)/127.f;
+ return 1;
 }
 static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed){
     static unsigned nextPoll,mask=3,meleeOnly;
@@ -1974,11 +2010,11 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
         if(fp){
             unsigned char b[24],next[10];
             size_t n=fread(b,1,sizeof b,fp);
-            if((n==3 || n==13 || n==23) && b[1]<4 && (b[2]&127)<=3){
+            if((n==3 || n==13 || n==23) && b[1]<4 && (b[2]&127)<=5){
                 int valid=1;
                 for(int i=0;i<10;i++){
                     next[i]=n==3?(b[2]&127):b[3+i];
-                    if(next[i]>3)valid=0;
+                    if(next[i]>5)valid=0;
                 }
                 if(valid){
                     meleeOnly=b[2]&128;
@@ -2000,40 +2036,25 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
        Keep the intended model while vacant so a late join can prepare it. */
     pad[14]=chosen[slot];pad[15]=chosen[slot]?0xb0:0;
     pad[16]=pad[17]=0;
-    if(!(mask&(1u<<slot)) || at<botReturn[slot]){pad[16]=0xfa;pad[17]=0xce;return;}
+    if(!(mask&(1u<<slot)) || at<botReturn[slot]){
+        botSetting[slot]=0;pad[16]=0xfa;pad[17]=0xce;return;
+    }
     unsigned level=levels[slot];
-    if(level==3)return; /* idle opponent remains present */
-    /* Only the input producer decides. Replays consume the recorded pad,
-       never the AI's observations or the battle RNG. */
-    typedef struct { unsigned until,release,last,seed; int range,button,forward; } Bot;
-    static Bot brains[10];
-    Bot *b=&brains[slot];
-    int range=previewClose[slot];
-    if(!range){memset(b,0,sizeof *b);return;}
-    if(at<b->last || at-b->last>30)memset(b,0,sizeof *b);
-    b->last=at;
-    if(at>=b->until || b->range!=range){
-        unsigned recovery=level==0?32:level==1?16:7;
-        if(!b->seed)b->seed=0x92bd123u+slot*31337u+at;
-        b->seed=b->seed*1664525u+1013904223u;
-        unsigned choice=(b->seed>>16)%100;
-        b->button=0;b->forward=0;b->range=range;
-        unsigned duration=6;
-        if(range==1){
-            if(choice<12+level*8){b->button=0x20;duration=14;}
-            else {b->button=0x80;duration=choice>88?20:4;}
-        }else if(meleeOnly || choice<(range==3?65:49)){
-            b->forward=1;b->button=0x40;duration=range==3?24:12;
-        }else{
-            b->button=0x10;duration=choice>85?24:6;
-            fprintf(stderr,"FFA bot shot slot=%d at=%u\n",slot,at);
-        }
-        b->release=at+duration;b->until=b->release+recovery+(b->seed>>28);
+    int setting=level==3?0:level<3?(int)level+1:(int)level;
+    if(elapsed>=90 && botSetting[slot]!=setting){
+        fprintf(stderr,"FFA native CPU slot=%d setting=%d frame=%u\n",slot,setting-1,at);
+        memset(botOutput[slot],0,6);
+        botSetting[slot]=setting;
     }
-    if(at<b->release){
-        if(b->forward)pad[5]=32;
-        if(!meleeOnly || b->button!=0x10)pad[1]&=~b->button;
-    }
+    /* Let both input producers publish the initial neutral arena before
+       starting native combat. elapsed counts battle ticks, not wall time. */
+    if(elapsed<90){botSetting[slot]=0;return;}
+    if(!setting)return;
+    pad[16]=0xa1;pad[17]=0xb7;
+    memcpy(pad+8,botOutput[slot],6);
+    if(!pad[12] && !pad[13])pad[12]=pad[13]=127;
+    if(meleeOnly)pad[11]&=~4u;
+    if(at%1200==0)fprintf(stderr,"FFA AI pad slot=%d setting=%d buttons=%u x=%u y=%u\n",slot,setting-1,get32(pad+8),pad[12],pad[13]);
 }
 int TagNet_FfaVacant(int slot){
     unsigned char pad[PAD];
@@ -2910,6 +2931,7 @@ close_menu:
         if(checkingSave){TagNet_TestCheck(offlineSaveHash==TagOnline_SaveFingerprint(),2600);checkingSave=0;}
         return 0;
     }
+    memset(botSetting,0,sizeof(botSetting));
     ffaSequence=0;SDL_LockSpinlock(&uiLock);memset(&ffaBoard,0,sizeof(ffaBoard));memset(ffaNames,0,sizeof(ffaNames));memset(ffaNamed,0,sizeof(ffaNamed));SDL_UnlockSpinlock(&uiLock);
     SDL_SetAtomicInt(&receiverPace,0);
     memset(botReturn,0,sizeof(botReturn));memset(ffaKo,0,sizeof(ffaKo));memset(ffaKills,0,sizeof(ffaKills));memset(ffaDeaths,0,sizeof(ffaDeaths));

@@ -88,6 +88,50 @@ class PreviewTest(unittest.TestCase):
             prompt.bot_command('bots 0')
             self.assertEqual(file.read_bytes()[:2],bytes(2))
 
+    def test_public_address_and_native_levels(self):
+        import server_preview as preview
+        import ipaddress
+        for value in ('8.8.8.8','127.0.0.1','192.168.1.27','100.64.1.2'):
+            self.assertEqual(str(preview.preview_address(ipaddress.IPv4Address(value))),value)
+        for value in ('0.0.0.0','255.255.255.255','224.0.0.1','169.254.0.1'):
+            with self.assertRaises(ValueError):preview.preview_address(ipaddress.IPv4Address(value))
+        args='123'+',-1'*10+',0,1,2,3,4,5,0,1,2,3'
+        self.assertEqual(preview.starting_roster(args,['easy']*6)[2],
+                         ['easy','normal','hard','veryhard','zhard','idle'])
+        with self.assertRaises(ValueError):preview.starting_roster(args[:-1]+'6',[])
+        prompt=PreviewConsole({0:[0,0],1:[0,0]})
+        prompt.bot_command('bots 2')
+        prompt.bot_command('difficulty 1 veryhard')
+        prompt.bot_command('difficulty 2 zhard')
+        self.assertEqual(prompt.levels,{0:'veryhard',1:'zhard'})
+
+    def test_public_join_route(self):
+        import server_preview as preview
+        import tag_checkpoint_direct_producer as runner
+        from unittest.mock import patch
+        # Simulate the server response. No packets leave the test machine.
+        address='144.12.34.56'
+        numeric=str(int(preview.ipaddress.IPv4Address(address)))
+        with tempfile.TemporaryDirectory() as tmp, contextlib.ExitStack() as stack:
+            root=Path(tmp)
+            (root/'gamedata').mkdir()
+            (root/'gamedata/native-roster.tsv').touch()
+            stack.enter_context(patch.object(preview.sys,'executable',str(root/'engine/ServerPreview.exe')))
+            stack.enter_context(patch.object(preview.os,'chdir'))
+            stack.enter_context(patch.dict(preview.os.environ,{'FFA_PARENT_WINDOW':''}))
+            connect=stack.enter_context(patch.object(preview.socket,'create_connection'))
+            connect.return_value.__enter__.return_value.recv.return_value=bytes([0,0,0,8])+b'FFA!'
+            launch=stack.enter_context(patch.object(runner,'main',return_value=None))
+            for role in ('1','2'):
+                args=['ServerPreview.exe','--lobby',numeric,role,'-1']
+                with patch.object(preview.sys,'argv',args):
+                    preview.main()
+                    self.assertEqual(args[args.index('--preview-address')+1],address)
+                    self.assertEqual(args[args.index('--port')+1],'19358')
+                    self.assertEqual('--spectate' in args,role=='2')
+                    self.assertEqual(connect.call_args.args[0],(address,19358))
+            self.assertEqual(launch.call_count,2)
+
     def test_wait_for_match(self):
         import server_preview as preview
         from unittest.mock import patch

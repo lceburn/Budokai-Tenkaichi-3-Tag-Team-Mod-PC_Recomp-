@@ -380,11 +380,14 @@ void BtlInput_BuildRecord(BtlInputChr *chr) {
     prevButtons = chr->input.rec.buttons;
     prevCommands = chr->input.rec.commands;
     stick[1] = stick[0] = BTL_STICK_CENTER;
-    if (chr->injectOn) {
-        f32 x = chr->injectStickX;
-        f32 y = chr->injectStickY;
+    f32 botX=0,botY=0;
+    extern int TagNet_BotInput(int,unsigned *,float *,float *);
+    int bot=TagNet_BotInput(chr->pad,&buttons,&botX,&botY);
+    if (bot || chr->injectOn) {
+        f32 x = bot?botX:chr->injectStickX;
+        f32 y = bot?botY:chr->injectStickY;
 
-        buttons = chr->injectButtons;
+        if(!bot)buttons = chr->injectButtons;
         fstick[0] = x;
         fstick[1] = y;
         if (buttons & BTLB_GUARD) {

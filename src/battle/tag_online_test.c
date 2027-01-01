@@ -111,22 +111,6 @@ void TagOnline_TestTick(void) {
         extern void TagNet_SecondSeatAction(s32);
         s32 controlled=TagTeam_ControlActor(TagNet_RelayController());
         extern int TagNet_PersistentFfa(void);
-        extern void TagNet_FfaClose(int,int);
-        if(TagNet_PersistentFfa()){
-            for(i=0;i<TagTeam_Count();i++){
-                s32 target=TagTeam_Target(i),nearTarget=0;
-                if((u32)target<(u32)TagTeam_Count() && target!=i){
-                    Vec4 p=((BtlMovePose *)&BtlChar_Get(i)->pose)->pos;
-                    Vec4 q=((BtlMovePose *)&BtlChar_Get(target)->pose)->pos;
-                    f32 x=p.x-q.x,y=p.y-q.y,z=p.z-q.z;
-                    {
-                        f32 d=x*x+y*y+z*z;
-                        nearTarget=d<625.0f?1:d<6400.0f?2:3;
-                    }
-                }
-                TagNet_FfaClose(TagTeam_InputPlayer(i),nearTarget);
-            }
-        }
         if(TagNet_DualSeat()){
             s32 other=TagTeam_ControlActor(3);
             if(other>=0 && other<TagTeam_Count())TagNet_SecondSeatAction(BtlChar_Get(other)->action);

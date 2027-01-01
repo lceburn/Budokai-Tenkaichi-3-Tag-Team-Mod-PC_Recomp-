@@ -275,9 +275,54 @@ static void ai_diag(BtlAiWork *s,s32 stage) {
 #else
 #define ai_diag(s,stage) ((void)0)
 #endif
+#ifdef PORT
+/* AI state stays with its input producer. Keep its MT draws separate
+   from battle randomness, including across a twist of the MT array. */
+static void dedicated_think(void) {
+    extern int TagLobby_Vacant(int);
+    extern int TagNet_BotLevel(int),TagTeam_InputPlayer(int),CpuLevel_FromSetting(u32);
+    extern void TagNet_BotOutput(int,unsigned,int,int);
+    extern u32 gRandState[RAND_N];
+    extern s32 gRandIndex;
+    static u32 stream[RAND_N];
+    static int index=-1;
+    int i;
+    u32 saved[RAND_N];
+    int before=gRandIndex,ran=0;
+    if(!gBtlAi || (Battle_GetWork()->flags&0x1100) || !BtlStage_IsReady() || BtlAiMgr_IsIdleState())return;
+    for(i=0;i<BtlChar_GetCount();i++){
+        int slot=TagTeam_InputPlayer(i),setting=TagNet_BotLevel(slot);
+        BtlAiWork *s=&gBtlAi->work[i];
+        if(setting<0 || !s->param || !TagTeam_IsAlive(i) || TagLobby_Vacant(i))continue;
+        int target=TagTeam_Target(i);
+        if(target==i || (u32)target>=(u32)BtlChar_GetCount() || TagLobby_Vacant(target) || !TagTeam_IsAlive(target))continue;
+        if(!ran){
+            __builtin_memcpy(saved,gRandState,sizeof saved);
+            if(index>=0){__builtin_memcpy(gRandState,stream,sizeof stream);gRandIndex=index;}
+            gBtlAi->frame++;ran=1;
+        }
+        sightFighter=i;
+        BtlAiMgr_UpdateSight();
+        int level=CpuLevel_FromSetting(setting);
+        if(s->level!=level)BtlAiMgr_SetLevel(i,level);
+        {extern void TagNet_BotTrace(int,int,int);
+         extern int TagTeam_TransformFrequency(void);
+         TagNet_BotTrace(slot,s->level,TagTeam_TransformFrequency());}
+        BtlAiSense_Update(s);
+        AiThink_Think(s);
+        BtlAi_RunSeq(s);
+        TagNet_BotOutput(slot,s->out.buttons,(int)(s->out.stickX*127.f),(int)(s->out.stickY*127.f));
+    }
+    if(ran){
+        __builtin_memcpy(stream,gRandState,sizeof stream);index=gRandIndex;
+        __builtin_memcpy(gRandState,saved,sizeof saved);gRandIndex=before;
+    }
+}
+#endif
 void BtlAiMgr_Update(void) {
     s32 i;
 #ifdef PORT
+    {extern int TagNet_PersistentFfa(void);if(TagNet_PersistentFfa()){dedicated_think();return;}}
     {extern s32 TagOnline_TestPark(void);if(TagOnline_TestPark())return;}
     {extern s32 Port_TagModeRushTest(void);if(Port_TagModeRushTest())return;}
 #endif

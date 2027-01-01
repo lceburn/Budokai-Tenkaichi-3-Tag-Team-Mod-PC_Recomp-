@@ -1,4 +1,4 @@
-"""Standalone coordinator for a trusted private network."""
+"""Standalone coordinator for a trusted group."""
 import ipaddress
 import socket
 import time
@@ -73,6 +73,29 @@ def map_options(encoded):
     return stage,maps
 
 
+def preview_address(ip):
+    # Local, VPN and unicast Internet addresses. Binding still uses a
+    # specific local interface and never opens a router or firewall.
+    if (not int(ip)>>24 or ip.is_multicast or ip.is_reserved or ip.is_link_local
+            or not (ip.is_global or any(ip in ipaddress.IPv4Network(net) for net in
+                ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','127.0.0.0/8')))):
+        raise ValueError('Use a valid host IPv4 address.')
+    return ip
+
+
+def starting_roster(extra,bots):
+    owner,*roster=map(int,extra.split(','))
+    if len(roster)==20:
+        choices=('easy','normal','hard','veryhard','zhard','idle')
+        if any(i<0 or i>=len(choices) for i in roster[10:]):
+            raise ValueError('Invalid starting bot difficulty')
+        bots=[choices[i] for i in roster[10:10+len(bots)]]
+        roster=roster[:10]
+    if owner<=0 or len(roster)!=10 or any(i<-1 or i>=250 for i in roster):
+        raise ValueError('Invalid starting bot choices')
+    return owner,roster,bots
+
+
 def main():
     if sys.argv[1:2]==['--runtime']:
         del sys.argv[1]
@@ -81,8 +104,8 @@ def main():
     from tag_checkpoint_direct_producer import main as launch
     root=Path(sys.executable).resolve().parents[1]
     os.chdir(root)
-    print('Dedicated server preview | persistent FFA | up to eight player seats (experimental) | trusted private network only')
-    print('Use matching builds. Do not forward ports. Leave the regular game at the lobby while testing.')
+    print('Dedicated server preview | persistent FFA | up to eight player seats (experimental) | trusted players only - TCP 19358 has no authentication')
+    print('Use matching builds. Host on a local IP. Restrict access to trusted players. Remote joins need reachable TCP 19358.')
     lobby=sys.argv[1:2]==['--lobby']
     roster=[-1]*10
     owner=None
@@ -98,9 +121,7 @@ def main():
         if len(sys.argv)==16 and sys.argv[-2]=='--maps' and choice in ('1','3'):
             encoded,sep,extra=sys.argv.pop().partition(':')
             if sep:
-                owner,*roster=map(int,extra.split(','))
-                if owner<=0 or len(roster)!=10 or any(i<-1 or i>=250 for i in roster):
-                    raise ValueError('Invalid starting bot choices')
+                owner,roster,bots=starting_roster(extra,bots)
             stage,maps=map_options(encoded)
             sys.argv.pop()
             os.environ['FFA_STAGE_GRID']=','.join(map(str,maps))
@@ -115,10 +136,8 @@ def main():
     if role=='host':
         print('Use ~ for bot controls, map changes and restart. Idle bots remain on the field.')
     if not lobby:
-        ip=ipaddress.IPv4Address(input('Host private IPv4 address > ').strip())
-    if not any(ip in ipaddress.ip_network(net) for net in
-               ('10.0.0.0/8','172.16.0.0/12','192.168.0.0/16','100.64.0.0/10','127.0.0.0/8')):
-        raise ValueError('Use a private LAN or VPN address.')
+        ip=ipaddress.IPv4Address(input('Host IPv4 address > ').strip())
+    preview_address(ip)
     # Fail before opening a black embedded view on an unreachable LAN IP.
     if role=='player':wait_for_match(ip,parent=os.environ.get('FFA_PARENT_WINDOW'))
     data=root/'gamedata'
