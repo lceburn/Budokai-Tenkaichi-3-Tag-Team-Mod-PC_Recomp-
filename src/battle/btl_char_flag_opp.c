@@ -348,7 +348,12 @@ void BtlOpp_MirrorFlags(BtlFlagChr *chr) {
     }
     /* A fallen ally is a revival target, not a defeated duel opponent. Flag
        B1 blanks the viewer's entire input record in BtlInput_Fetch. */
-    if (BtlChar_IsDead(opp) && (!TagTeam_Active() || TagTeam_IsEnemy(chr->player,opp->player))) {
+    /* A persistent round continues through a KO. Even with lock-on
+       cleared the duel fallback can still point at the last enemy, so
+       never set its end-of-duel input lock during dedicated play. */
+    extern int TagNet_PersistentFfa(void);
+    if (BtlChar_IsDead(opp) && !TagNet_PersistentFfa() &&
+        (!TagTeam_Active() || TagTeam_IsEnemy(chr->player,opp->player))) {
         BtlChar_SetHeldFlag(chr, 0xB1);
     }
     if (BtlChar_TestFlag(opp, 0xCC)) {
