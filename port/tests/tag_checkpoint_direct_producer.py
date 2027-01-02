@@ -265,6 +265,11 @@ class PreviewConsole:
  def __init__(self,board,controls=None):
   self.maps=(1,2)
   self.board=board
+  self.teams,self.limit,self.balance,*self.picks=map(int,os.getenv('FFA_RULES','0,0,1'+',0'*10).split(','))
+  if (self.teams not in (0,2,3,4,5) or not 0<=self.limit<=999 or self.balance not in (0,1)
+      or len(self.picks)!=10 or any(not 0<=t<=self.teams for t in self.picks)):
+   raise ValueError('Invalid match rules')
+  self.restart_at=None
   self.names={}
   self.score_names={}
   self.seats=set()
@@ -282,6 +287,7 @@ class PreviewConsole:
   self.level='normal'
   self.levels={}
   self.order=[i for i in board if i not in (2,3,4)]+[i for i in (2,3,4) if i in board]
+  self.teams_by_slot=dict(zip(self.order,self.picks))
   self.sync_bots()
  def sync_bots(self):
   # Keep the three joinable seats free as long as possible.
@@ -302,6 +308,18 @@ class PreviewConsole:
     payload+=bytes(levels.index(self.levels.get(i,self.level)) for i in range(10))
    if self.live_models:
     payload+=bytes(self.live_models.get(i,-1)+1 for i in range(10))
+   # Keep the native bot file backward compatible and replace each rules snapshot atomically.
+   rules=Path(str(self.controls)+'.rules')
+   config=bytes([self.teams,self.limit&255,self.limit>>8,self.balance,mask&255,mask>>8,
+                 *(self.teams_by_slot.get(i,0) for i in range(10))])
+   part.write_bytes(config)
+   for attempt in range(5):
+    try:
+     part.replace(rules)
+     break
+    except PermissionError:
+     if attempt==4:raise
+     time.sleep(.005)
    part.write_bytes(payload)
    for attempt in range(5):
     try:
@@ -344,6 +362,20 @@ class PreviewConsole:
   print('Native bots',len(self.bots),self.level,'fill target' if self.fill else 'requested bots',self.count,
         'active slots',', '.join(f'{i+1} ({self.levels.get(i,self.level)})' for i in self.bots) or 'none',flush=True)
  def menu(self,data):
+  if data==bytes([8,0]):return 'restart'
+  if len(data)==3 and data[0]==9:
+   value=int.from_bytes(data[1:],'little')
+   if value<=999:
+    self.limit=value
+    self.sync_bots()
+   return
+  if len(data)==4 and data[0]==10:
+   _,slot,fighter,team=data
+   if (self.teams and slot in self.bots and slot not in self.seats and
+       self.roster[slot]%256==fighter and 1<=team<=self.teams):
+    self.teams_by_slot[slot]=team
+    self.sync_bots()
+   return
   direct={b'2':'addbot',b'3':'removebot',b'4':'difficulty idle',b'5':'difficulty normal'}
   if data in direct:
    self.bot_command(direct[data])
@@ -402,7 +434,7 @@ class PreviewConsole:
  def key(self,key):
   if key in ('~','`','\x1b'):
    self.command='' if self.command is None and key!='\x1b' else None
-   print('\nServer commands   players | scores | maps | map ID (restarts) | restart | stop\nBots   fighters | fighter SLOT ID (active bot) | bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard/veryhard/zhard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
+   print('\nServer commands   players | scores | maps | map ID (restarts) | restart | frags N | team SLOT TEAM | stop\nBots   fighters | fighter SLOT ID (active bot) | bots [N] | addbot | removebot [slot] | fill N | difficulty [slot] idle/easy/normal/hard/veryhard/zhard\n> ' if self.command is not None else '\nConsole closed.',end='',flush=True)
   elif self.command is None:
    if key.lower()=='q':return 'stop'
   elif key=='\r':
@@ -410,6 +442,18 @@ class PreviewConsole:
    self.command=None
    print()
    if cmd in ('restart','stop'):return cmd
+   rule=re.fullmatch(r'frags ([0-9]{1,3})',cmd)
+   if rule:
+    self.limit=int(rule[1])
+    self.sync_bots()
+    return
+   rule=re.fullmatch(r'team ([0-9]{1,2}) ([1-5])',cmd)
+   if rule:
+    slot,team=int(rule[1])-1,int(rule[2])
+    if slot in self.bots and team<=self.teams:
+     self.teams_by_slot[slot]=team
+     self.sync_bots()
+    return
    if cmd=='fighters':
     for i,name in getattr(self,'names',{}).items():print(i,name)
     return
@@ -870,6 +914,8 @@ def run_session(a,retry=False):
      tmp.write_bytes(bytes([action[1] if isinstance(action,tuple) else a.map_id]))
      tmp.replace(request)
      time.sleep(1.2)
+     picks=[console.teams_by_slot.get(i,0) for i in console.bots]
+     os.environ['FFA_RULES']=','.join(map(str,[console.teams,console.limit,console.balance,*picks,*([0]*(10-len(picks)))]))
      if os.environ.get('FFA_CONTROL_PATH'):
       os.environ['FFA_NEXT_BOTS']=','.join(f'{console.roster[i]}:{console.levels.get(i,console.level)}' for i in console.bots)
     return action
@@ -908,13 +954,18 @@ def run_session(a,retry=False):
       action=console.key(key)
       if action:return transition(action)
      path=out/'clients'/('bt4-host.log' if server else 'bt4-watch0.log')
-     if server:console.tick()
+     if server:
+      console.tick()
+      if console.restart_at is not None and time.monotonic()>=console.restart_at:return transition('restart')
      if server and path.exists():
       with path.open('rb') as events:
        events.seek(score_offset)
        for line in events:
         if not line.endswith(b'\n'):break
         score_offset+=len(line)
+        if line.startswith(b'FFA round won ') and console.restart_at is None:
+         print(line.decode('ascii',errors='replace').strip(),flush=True)
+         console.restart_at=time.monotonic()+10
         if line.startswith((b'FFA score ',b'FFA label ')):preview_scores(line,board,console.score_names)
         elif line.startswith((b'FFA queue promote ',b'FFA distribution complete ',b'checkpoint fresh wire: PUBLISHED ',b'checkpoint periodic refusal: PASS frame=',b'tagnet: frame ')):
          console.event(line)

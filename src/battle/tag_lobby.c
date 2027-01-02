@@ -71,11 +71,12 @@ const char *TagLobby_Prompt(void) {
 static BtlMgrGauge *gauge(int i) {return (BtlMgrGauge *)BtlMember_GetActiveGauge((BtlMemberChr *)BtlChar_Get(i));}
 static unsigned ffaVacant;
 static int ffaBoundKey[TL_ACTORS],ffaLoadingKey;
-static unsigned ffaFallen,ffaVapor;
+static unsigned ffaFallen,ffaVapor,ffaCelebrating,defeatSpoken;
 static void ffa_recover(int i);
 void TagLobby_FfaVaporized(int i){if((unsigned)i<TN_PLAYERS)ffaVapor|=1u<<i;}
 static int off_field(int i){return (unsigned)i<10 && (ffaVacant&(1u<<i));}
-int TagLobby_Vacant(int i){return off_field(i);}
+/* Untargetable from the KO, still rendered during the fall. */
+int TagLobby_Vacant(int i){return off_field(i) || ((unsigned)i<10 && (ffaFallen&(1u<<i)));}
 /* Aura, glow and lightning tasks can outlive the active fighter. Filter
    only rendering so vacancy cannot change effect updates or battle RNG. */
 s32 TagLobby_VacantObject(s32 objId) {
@@ -103,7 +104,7 @@ int TagLobby_Enemy(int a,int b) {
     return world.actors[a].opponent==b || (world.actors[a].member>0 && world.actors[b].member<0 && world.actors[b].opponent<0);
 }
 void TagLobby_Reset(void) {
-    memset(ffaBoundKey,0,sizeof(ffaBoundKey));ffaLoadingKey=0;ffaVacant=ffaFallen=ffaVapor=0;
+    memset(ffaBoundKey,0,sizeof(ffaBoundKey));ffaLoadingKey=0;ffaVacant=ffaFallen=ffaVapor=ffaCelebrating=defeatSpoken=0;
     if(!practice)return;
     TlPractice_Init(&world,&room,40000);positioned=testTicks=0;
 }
@@ -262,18 +263,65 @@ static void server_reload(int next,int actor){
         BtlObj_Get(BattleSide_GetObjId(actor))->active=!off_field(actor);
     }
 }
+extern int TagTeam_ServerWinner(void);
+extern void Voice_PlayChara(s32,s32,s32);
 void TagLobby_Update(void) {
     int i;
     if(TagNet_PersistentFfa()){
         extern int TagNet_FfaVacant(int);
+        int winner=TagTeam_ServerWinner()-1;
+        if(winner>=0){
+            /* Preserve the last field membership. No respawns during results. */
+            if(!ffaCelebrating){
+                extern void BtlCtrl_StartWinPose(int),BtlCtrl_StartLosePose(int);
+                for(i=0;i<TagTeam_Count();i++){
+                    BtlMgrChr *actor=BtlChar_Get(i);
+                    if(off_field(i) && i!=winner)continue;
+                    if(i==winner){
+                        ffaVacant&=~(1u<<i);
+                        BtlObj_Get(BattleSide_GetObjId(i))->active=1;
+                        if(gauge(i)->health<=0)ffa_recover(i);
+                    }
+                    if(gauge(i)->health<=0)continue;
+                    BtlPartner_Release(actor);
+                    BtlAct_ClearQueue(actor);
+                    actor->freeze=actor->freezeNext=actor->freezeDelay=0;
+                    if(TagTeam_Team(i)==TagTeam_Team(winner))BtlCtrl_StartWinPose(i);
+                    else BtlCtrl_StartLosePose(i);
+                }
+                if(!TagNet_Resim() && !TagNet_CheckpointCatchup())
+                    Voice_PlayChara(winner,BtlObj_Get(BattleSide_GetObjId(winner))->chara,3);
+                ffaCelebrating=1;
+            }
+            return;
+        }
         extern void TagNet_FfaFieldReport(unsigned);
         unsigned next=0;
         /* Reconstruct the no-contact mask from restored HP on each tick.
            A receiver may have started from a checkpoint halfway through a fall. */
+        extern int TagNet_DefeatCue(int);
+        extern void TagNet_DefeatTrace(int,int,int);
+        extern s32 Voice_GetStat(s32);
         ffaFallen=0;
         for(i=0;i<TagTeam_Count();i++)if(gauge(i)->health<=0)ffaFallen|=1u<<i;
         for(i=0;i<TagTeam_Count();i++){
             int actor=TagTeam_ControlActor(i);
+            /* Presentation only. Allow the hit cry to finish, skip replay,
+               and consume the recorded cue once on the audible client. */
+            if((unsigned)actor<10){
+                unsigned bit=1u<<actor;
+                int fall=TagNet_DefeatCue(i);
+                /* Native action transitions can clamp HP back above zero.
+                   The confirmed fall owns targeting until the vacant phase. */
+                if(fall)ffaFallen|=bit;
+                if(!fall)defeatSpoken&=~bit;
+                else if(fall==2 && !(defeatSpoken&bit) && !TagNet_Resim() && !TagNet_CheckpointCatchup()){
+                    int id=BtlObj_Get(BattleSide_GetObjId(actor))->chara;
+                    Voice_PlayChara(actor,id,0x2A);
+                    TagNet_DefeatTrace(actor,id,Voice_GetStat(actor));
+                    defeatSpoken|=bit;
+                }
+            }
             if((unsigned)actor<10 && TagNet_FfaVacant(i))next|=1u<<actor;
             else if((unsigned)actor<TL_ACTORS){
                 extern void TagNet_FfaLabel(int,int);
@@ -346,9 +394,9 @@ void TagLobby_Update(void) {
     }
 }
 extern int TagNet_PersistentFfa(void),TagNet_FfaProbe(void);
-extern void TagNet_FfaKo(int,int,int,int);
+extern void TagNet_FfaKo(int,int,int,int,int);
+extern int TagTeam_ServerTeams(void);
 extern int TagNet_FfaBotPad(int);
-extern void Voice_PlayChara(s32,s32,s32);
 static int fatalOwner[TN_PLAYERS];
 void TagLobby_FfaDamage(s32 victim,s32 source){
     if(TagNet_PersistentFfa() && (u32)victim<(u32)TagTeam_Count() && gauge(victim)->health<=0)
@@ -386,6 +434,15 @@ static void ffa_recover(int i){
 void TagLobby_AfterUpdate(void) {
     if(TagNet_PersistentFfa() && BtlSeq_IsFighting()){
         int v=TagTeam_ControlActor(3),k=TagTeam_ControlActor(2),a;
+        if(TagTeam_ServerWinner()){
+            extern void TagNet_RoundPose(int,int,int);
+            int w=TagTeam_ServerWinner()-1,poses=0;
+            if(ffaCelebrating && ffaCelebrating<20 && ++ffaCelebrating==20){
+                for(a=0;a<TagTeam_Count();a++)if(!off_field(a) && BtlChar_Get(a)->action==2)poses|=1<<a;
+                TagNet_RoundPose(w,BtlChar_Get(w)->action,poses);
+            }
+            return;
+        }
         extern int TagNet_FfaBeamProbe(void);
         int phase=TagNet_FfaBeamProbe();
         if(phase && v>=0 && k>=0){
@@ -410,20 +467,17 @@ void TagLobby_AfterUpdate(void) {
             if(off_field(a))BtlObj_Get(BattleSide_GetObjId(a))->active=0;
             else if(gauge(a)->health<=0){
                 unsigned bit=1u<<a;
-                int slot=0,bot,linger;
+                int slot=0,linger;
                 while(slot<TagTeam_Count() && TagTeam_ControlActor(slot)!=a)slot++;
                 if(slot==TagTeam_Count())slot=-1;
-                bot=TagNet_FfaBotPad(slot);
-                linger=bot && !(ffaVapor&bit);
+                linger=!(ffaVapor&bit);
                 if(!(ffaFallen&bit)){
-                    TagNet_FfaKo(a,fatalOwner[a]-1,slot,linger);
-                    if(linger && !TagNet_Resim() && !TagNet_CheckpointCatchup()){
-                        /* Same defeat line as BtlSeqWinTalk. No cut or pose change. */
-                        Voice_PlayChara(a,BtlObj_Get(BattleSide_GetObjId(a))->chara,0x2A);
-                    }
+                    int killer=fatalOwner[a]-1;
+                    int credit=TagTeam_ServerTeams() && (unsigned)killer<(unsigned)TagTeam_Count() &&
+                        TagTeam_IsEnemy(a,killer)?TagTeam_Team(killer)+1:0;
+                    TagNet_FfaKo(a,killer,slot,linger,credit);
                 }
-                if(linger)ffaFallen|=bit;
-                else {ffaFallen&=~bit;ffa_recover(a);}
+                ffaFallen|=bit;
             }
             else if(ffaBoundKey[a] && reloading!=a){
                 extern void TagNet_FfaFormReport(int,int,int,int,int);

@@ -58,6 +58,9 @@ static s32 assignment[TAG_TEAM_CAPACITY], assigned, winningTeam=-1;
 /* Three to five teams (Team Battle only): 2 in every other match, and then
    none of the code that asks TagTeam_TeamCount() runs. */
 static s32 squadTeams=2,winningActor=-1;
+static int roundWinner,serverTeams;
+int TagTeam_ServerWinner(void){return roundWinner;}
+int TagTeam_ServerTeams(void){return serverTeams;}
 /* Three or more teams: the native result's side that won. 0 shows the winner
    (a player is on the winning team, or nobody plays), 1 shows the player who
    lost, as the duel does when the CPU wins. */
@@ -116,6 +119,8 @@ static void cinematic_pause(void) {
        Keep simultaneous starters running so reciprocal moves cannot deadlock. */
     for(i=0;i<count;i++) {
         BtlMgrChr *chr=BtlChar_Get(i);
+        extern int TagLobby_Vacant(int);
+        if(TagLobby_Vacant(i))continue;
         if((BtlChar_TestFlag(chr,0x125)||BtlChar_TestFlag(chr,0x126)) &&
            !TagCombat_TransformBurstReady(chr)) {
             s32 target=TagTeam_Target(i);
@@ -170,6 +175,7 @@ s32 TagTeam_CanContact(s32 attacker,s32 victim) {
     s32 a,b;
     if(!TagTeam_Active())return 1;
     if((u32)attacker>=(u32)count || (u32)victim>=(u32)count)return 0;
+    if(roundWinner || (serverTeams && teams[attacker]==teams[victim]))return 0;
     if(!TagLobby_CanContact(attacker,victim))return 0;
     if(TagChallenge_Hidden(attacker)||TagChallenge_Hidden(victim))return 0;
     if(BtlChar_TestFlag(BtlChar_Get(attacker),7) || BtlChar_TestFlag(BtlChar_Get(victim),7))return 0;
@@ -577,7 +583,7 @@ void TagTeam_Reset(void) {
 #endif
     s32 i, j;
     traceFrame = 0;
-    winningTeam=winningActor=-1;
+    roundWinner=serverTeams=0;winningTeam=winningActor=-1;
     winningSide=0;
     cinematicPaused=0;
     { extern void TagRevive_Reset(void); TagRevive_Reset(); }
@@ -640,7 +646,8 @@ static s32 busy(s32 i) {
 }
 
 static s32 targetable(s32 i, s32 other) {
-    if (i==other || TagFusion_Hidden(other) || TagChallenge_Hidden(other)) return 0;
+    extern int TagLobby_Vacant(int);
+    if (TagLobby_Vacant(other) || i==other || TagFusion_Hidden(other) || TagChallenge_Hidden(other)) return 0;
     if (TagTeam_IsEnemy(i,other)) return alive(other);
     return TagSession_Mode()!=TAG_MODE_FREE_FOR_ALL && TagTeam_InputPlayer(i)>=0 && Port_TagOption(TAG_OPT_REVIVE) &&
         TagTeam_Feature(TAG_FEATURE_REVIVE) &&
@@ -952,7 +959,30 @@ s32 TagTeam_SetCpuTarget(s32 actor,s32 target) {
 void TagTeam_Update(void) {
     s32 i;
     if (!TagTeam_Active() || (Battle_GetWork()->flags & (BATTLE_FLAG_PAUSE | BATTLE_FLAG_LOADING))) return;
+    {
+        extern int TagNet_PersistentFfa(void),TagNet_FfaLineup(int *,int,int *);
+        if(TagNet_PersistentFfa()){
+            int lineup[10],winner=0;
+            serverTeams=TagNet_FfaLineup(lineup,count,&winner);
+            squadTeams=serverTeams?serverTeams:2;
+            for(i=0;i<count;i++)teams[i]=serverTeams?lineup[i]:i;
+            if(winner>0 && !roundWinner){
+                roundWinner=winner;
+                winningActor=winner-1;winningTeam=teams[winningActor];
+            }
+        }
+    }
     TagLobby_Update();
+    if(roundWinner){
+        for(i=0;i<viewCount;i++)viewActors[i]=roundWinner-1;
+        return;
+    }
+    if(serverTeams)for(i=0;i<count;i++){
+        if((unsigned)targets[i]>=(unsigned)count || !TagTeam_IsEnemy(i,targets[i])){
+            int j;
+            for(j=0;j<count;j++)if(TagTeam_IsEnemy(i,j) && alive(j)){targets[i]=j;break;}
+        }
+    }
     if(TagNet_IsParty() && TagNet_Active() && !TagLobby_Practice())for(i=0;i<count;i++) {
         s32 p=players[i];
         if(p>=0 && !TagNet_MemberPresent(p)) {bind_control(i,-1);controlActors[p]=-1;BtlAiMgr_ResetSide(i);}

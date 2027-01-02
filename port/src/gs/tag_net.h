@@ -99,6 +99,7 @@ void TagNet_Tick(unsigned blank);
 void TagNet_Input(int player,unsigned char *data);
 void TagNet_Status(TagNetStatus *out);
 typedef struct TagFfaBoard {
+ unsigned teams,limit,winner,team[10],points[5],active;
  unsigned count,mine,sequence,killer,victim,kills[TN_PLAYERS],deaths[TN_PLAYERS];
  unsigned long long when;
  char names[TN_PLAYERS][128],killerName[128],victimName[128];

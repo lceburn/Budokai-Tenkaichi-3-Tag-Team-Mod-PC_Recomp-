@@ -2780,17 +2780,38 @@ static void ffa_board_draw() {
     ImVec2 size = ImGui::GetIO().DisplaySize;
     const ImGuiWindowFlags flags = ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoInputs |
         ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoFocusOnAppearing;
-    ImGui::SetNextWindowPos(ImVec2(size.x - U(16), size.y * 0.30f), ImGuiCond_Always, ImVec2(1,0));
-    ImGui::SetNextWindowBgAlpha(0.76f);
-    if (ImGui::Begin("##ffa_scores", nullptr, flags)) {
-        ImGui::TextColored(ImVec4(1,.83f,.38f,1), "FFA   K / D    F6");
-        for (unsigned i=0;i<b.count;i++) {
-            if (!ffaExpanded && i!=b.mine) continue;
-            ImGui::TextColored(i==b.mine ? ImVec4(.43f,1,.92f,1) : ImVec4(1,1,1,1),
-                               "%s%s   %u / %u",b.names[i][0]?b.names[i]:"Joining...",i==b.mine?" (you)":"",b.kills[i],b.deaths[i]);
+    const ImVec4 colors[]={{1,1,1,1},{.294f,.765f,1,1},{1,.451f,.373f,1},{.345f,.878f,.471f,1},{1,.816f,.251f,1},{.753f,.502f,1,1}};
+    if(b.winner){
+        ImGui::SetNextWindowPos(ImVec2(size.x*.5f,size.y*.09f),ImGuiCond_Always,ImVec2(.5f,0));
+        ImGui::SetNextWindowBgAlpha(.92f);
+        if(ImGui::Begin("##round_result",nullptr,flags)){
+            unsigned t=b.team[b.winner-1];
+            ImGui::SetWindowFontScale(1.65f);
+            if(t)ImGui::TextColored(colors[t],"TEAM %u WINS",t);
+            else ImGui::TextColored(colors[4],"%s WINS",b.names[b.winner-1]);
+            ImGui::SetWindowFontScale(1.f);
+            if(t)ImGui::Text("Winning KO   %s",b.names[b.winner-1]);
+            ImGui::TextUnformatted("Next round starting shortly");
+        }
+        ImGui::End();
+    }
+    ImGui::SetNextWindowPos(ImVec2(size.x-U(16),size.y*.30f),ImGuiCond_Always,ImVec2(1,0));
+    ImGui::SetNextWindowBgAlpha(.84f);
+    if(ImGui::Begin("##ffa_scores",nullptr,flags)){
+        ImGui::TextColored(colors[4],"%s    K / D    F6",b.teams?"TEAM BATTLE":"FFA");
+        if(b.limit)ImGui::Text("First to %u",b.limit);
+        for(unsigned t=b.teams?1:0;t<=b.teams;t++){
+            if(t)ImGui::TextColored(colors[t],"Team %u     %u",t,b.points[t-1]);
+            for(unsigned i=0;i<b.count;i++){
+                if(b.team[i]!=t || (!ffaExpanded && !b.winner && i!=b.mine))continue;
+                if(!(b.active&(1u<<i)) && i!=b.mine && !b.kills[i] && !b.deaths[i])continue;
+                ImGui::TextColored(i==b.mine?ImVec4(.43f,1,.92f,1):colors[0],
+                    "%s%s   %u / %u",b.names[i][0]?b.names[i]:"Joining...",i==b.mine?" (you)":"",b.kills[i],b.deaths[i]);
+            }
         }
     }
     ImGui::End();
+    if(b.winner)return;
     if (!b.victim || SDL_GetTicks()-b.when>=3500) return;
     ImGui::SetNextWindowPos(ImVec2(size.x*.5f,size.y*.19f),ImGuiCond_Always,ImVec2(.5f,0));
     if (ImGui::Begin("##ffa_ko", nullptr, flags)) {

@@ -52,7 +52,7 @@ static int seat_test(void){
 }
 int TagNet_RelayController(void){return independent_seat()?2:0;}
 static void ffa_send_score(Peer *p,unsigned killer,unsigned victim){
- unsigned char msg[20+TN_PLAYERS*8];
+ unsigned char msg[56+TN_PLAYERS*8];
  unsigned count=config.size[0]+config.size[1];
  if(!host || !TagNet_PersistentFfa() || count>TN_PLAYERS)return;
  put32(msg,roundId);put32(msg+4,ffaSequence);put32(msg+8,count);
@@ -60,7 +60,74 @@ static void ffa_send_score(Peer *p,unsigned killer,unsigned victim){
  for(unsigned i=0;i<count;i++){
   put32(msg+20+i*8,ffaKills[i]);put32(msg+24+i*8,ffaDeaths[i]);
  }
- send_packet(p,TN_FFA_BOARD,msg,20+8*count);
+ unsigned char *extra=msg+20+8*count;
+ extra[0]=rules.teams;extra[1]=rules.winner;
+ extra[2]=rules.limit;extra[3]=rules.limit>>8;
+ for(int i=0;i<10;i++)extra[4+i]=rules.team[i];
+ extra[14]=rules.active;extra[15]=rules.active>>8;
+ for(int i=0;i<5;i++)put32(extra+16+4*i,rules.points[i]);
+ send_packet(p,TN_FFA_BOARD,msg,56+8*count);
+}
+static unsigned team_size(unsigned t,int except){
+ unsigned size=0;
+ for(int i=0;i<10;i++)if(i!=except && (rules.active&(1u<<i)) && rules.team[i]==t)size++;
+ return size;
+}
+static void publish_rules(void){
+ Peer *v=preview_viewer(2);
+ if(v)ffa_send_score(v,0,0);
+ for(unsigned i=0;i<relay_count();i++){
+  Peer *p=streams[i].owner;
+  if(p && !p->gone && p->fd!=TN_BAD)ffa_send_score(p,0,0);
+ }
+}
+static void server_rules_update(void){
+ if(rules.winner)return;
+ unsigned count=config.size[0]+config.size[1];
+ unsigned human=0,changed=0;
+ for(unsigned i=0;i<relay_count();i++)if(streams[i].owner)human|=1u<<(2+i);
+ unsigned old=rules.bots;
+ if(frame>=rules.poll){
+  rules.poll=frame+15;
+  const char *file=getenv("BT3_FFA_BOTS");char name[1024];
+  if(file && snprintf(name,sizeof name,"%s.rules",file)<(int)sizeof name){
+   FILE *f=fopen(name,"rb");
+   if(f){
+    unsigned char b[16];
+    if(fread(b,1,16,f)==16 && (b[0]==0 || (b[0]>=2 && b[0]<=5)) && (b[1]+256u*b[2])<=999){
+     unsigned limit=b[1]+256u*b[2];
+     changed=rules.limit!=limit || rules.teams!=b[0];
+     rules.teams=b[0];rules.limit=limit;rules.balance=b[3];
+     rules.bots=(b[4]+256u*b[5])&((1u<<count)-1);
+     for(int i=0;i<10;i++)if(rules.pick[i]!=b[6+i]){
+      rules.pick[i]=b[6+i];old&=~(1u<<i);
+     }
+    }
+    fclose(f);
+   }
+  }
+ }
+ unsigned active=human|rules.bots;
+ unsigned reset=(active^rules.active)|((old^rules.bots)&~human)|(human^rules.human);
+ rules.human=human;
+ if(reset || changed){
+  rules.active=active;
+  for(int i=0;i<10;i++)if(reset&(1u<<i))rules.team[i]=0;
+  if(rules.teams)for(int pass=0;pass<2;pass++)for(unsigned i=0;i<count;i++){
+   unsigned pick=(human&(1u<<i))?0:rules.pick[i];
+   if(rules.team[i] || (pick==0)!=pass)continue;
+   unsigned t=pick && pick<=rules.teams?pick:1+i%rules.teams;
+   if((rules.balance && !pick) || team_size(t,i)>=5)
+    for(unsigned j=1;j<=rules.teams;j++)if(team_size(j,i)<team_size(t,i))t=j;
+   rules.team[i]=t;
+  }
+  fprintf(stderr,"FFA lineup %u %u %u %u %u %u %u %u %u %u\n",
+          rules.team[0],rules.team[1],rules.team[2],rules.team[3],rules.team[4],
+          rules.team[5],rules.team[6],rules.team[7],rules.team[8],rules.team[9]);
+  fprintf(stderr,"FFA rules teams=%u limit=%u active=%u frame=%u\n",rules.teams,rules.limit,active,frame);
+  publish_rules();
+ }
+
 }
 static void ffa_broadcast_score(int k,int v){
  ++ffaSequence;
@@ -76,7 +143,7 @@ static void ffa_receive_score(Peer *p,const unsigned char *msg,unsigned n){
     !checkpointObserver || checkpointProofStatus!=1 || n<20 || get32(msg)!=roundId)return;
  unsigned seq=get32(msg+4),count=get32(msg+8),killer=get32(msg+12),victim=get32(msg+16);
  if(!count || count>TN_PLAYERS || count!=(unsigned)(config.size[0]+config.size[1]) ||
-    n!=20+8*count || killer>count || victim>count || (!victim && killer))return;
+    n!=56+8*count || killer>count || victim>count || (!victim && killer))return;
  TagFfaBoard b={0};
  b.count=count;b.mine=viewing_ffa()?TN_PLAYERS:relaySlot;b.sequence=seq;
  unsigned deaths=0;
@@ -85,15 +152,32 @@ static void ffa_receive_score(Peer *p,const unsigned char *msg,unsigned n){
   deaths+=b.deaths[i];
  }
  if(deaths!=seq)return;
+ const unsigned char *extra=msg+20+8*count;
+ b.teams=extra[0];b.winner=extra[1];b.limit=extra[2]+256u*extra[3];
+ b.active=extra[14]+256u*extra[15];
+ if(b.teams>5 || b.teams==1 || b.winner>count || b.limit>999)return;
+ for(unsigned i=0;i<count;i++){
+  b.team[i]=extra[4+i];
+  if(b.team[i]>b.teams)return;
+ }
+ for(int i=0;i<5;i++)b.points[i]=get32(extra+16+4*i);
  SDL_LockSpinlock(&uiLock);
- if(ffaBoard.count && seq<=ffaBoard.sequence){SDL_UnlockSpinlock(&uiLock);return;}
+ if(ffaBoard.count && (seq<ffaBoard.sequence || (victim && seq==ffaBoard.sequence))){SDL_UnlockSpinlock(&uiLock);return;}
  if(victim){
   b.killer=killer;b.victim=victim;b.when=SDL_GetTicks();
   if(killer)memcpy(b.killerName,ffaNames[killer-1],sizeof(b.killerName));
   memcpy(b.victimName,ffaNames[victim-1],sizeof(b.victimName));
  }
+ int quiet=ffaBoard.count && !victim && seq==ffaBoard.sequence;
+ if(quiet){
+  b.when=ffaBoard.when;b.victim=ffaBoard.victim;b.killer=ffaBoard.killer;
+  memcpy(b.killerName,ffaBoard.killerName,sizeof b.killerName);
+  memcpy(b.victimName,ffaBoard.victimName,sizeof b.victimName);
+ }
  ffaBoard=b;
  SDL_UnlockSpinlock(&uiLock);
+ if(b.winner || (b.teams && !quiet))fprintf(stderr,"FFA client rules teams=%u limit=%u winner=%u mine=%u team=%u\n",b.teams,b.limit,b.winner,b.mine,b.mine<10?b.team[b.mine]:0);
+ if(quiet)return;
  fprintf(stderr,"FFA board seq=%u killer=%u victim=%u seat=%u kills=%u deaths=%u\n",
          seq,killer,victim,relaySlot,killer?b.kills[killer-1]:0,victim?b.deaths[victim-1]:0);
 }

@@ -456,7 +456,9 @@ void TagHud_Draw() {
     ImDrawList *d=ImGui::GetBackgroundDrawList();
     float sx=gUiPresentW/512.0f, sy=gUiPresentH/448.0f;
     auto point=[&](float x,float y){return ImVec2(std::round(gUiPresentX+x*sx),std::round(gUiPresentY+y*sy));};
-    if(s.teamCount>=3 && s.winnerTeam>=0 && s.winnerTeam<5) {
+    // Dedicated rounds have a results panel with the winning KO and scoreboard.
+    TagFfaBoard dedicatedBoard;
+    if(s.teamCount>=3 && s.winnerTeam>=0 && s.winnerTeam<5 && !TagNet_FfaBoard(&dedicatedBoard)) {
         // The native result knows two sides. Name the winning team once, over the whole window, in its colour:
         // on a dark plate and outlined all round, because it stands on sky, clouds or grass.
         static const float around[8][2]={{-1,0},{1,0},{0,-1},{0,1},{-.7f,-.7f},{.7f,-.7f},{-.7f,.7f},{.7f,.7f}};

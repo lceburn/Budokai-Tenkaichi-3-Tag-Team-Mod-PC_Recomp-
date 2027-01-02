@@ -104,7 +104,7 @@ def main():
     from tag_checkpoint_direct_producer import main as launch
     root=Path(sys.executable).resolve().parents[1]
     os.chdir(root)
-    print('Dedicated server preview | persistent FFA | up to eight player seats (experimental) | trusted players only - TCP 19358 has no authentication')
+    print('Dedicated server preview | persistent FFA / Team Battle | up to eight player seats (experimental) | trusted players only - TCP 19358 has no authentication')
     print('Use matching builds. Host on a local IP. Restrict access to trusted players. Remote joins need reachable TCP 19358.')
     lobby=sys.argv[1:2]==['--lobby']
     roster=[-1]*10
@@ -121,7 +121,9 @@ def main():
         if len(sys.argv)==16 and sys.argv[-2]=='--maps' and choice in ('1','3'):
             encoded,sep,extra=sys.argv.pop().partition(':')
             if sep:
+                extra,_,rules=extra.partition(':')
                 owner,roster,bots=starting_roster(extra,bots)
+                if rules:os.environ['FFA_RULES']=rules
             stage,maps=map_options(encoded)
             sys.argv.pop()
             os.environ['FFA_STAGE_GRID']=','.join(map(str,maps))
@@ -134,6 +136,11 @@ def main():
     role={'1':'host','2':'player','3':'host','4':'player'}.get(choice)
     if not role:raise ValueError('Enter 1, 2, 3 or 4.')
     if role=='host':
+        if not lobby:
+            teams=int(input('Teams (0 for FFA, or 2 to 5) [0] > ').strip() or '0')
+            limit=int(input('Frag limit (0 for unlimited) [0] > ').strip() or '0')
+            if teams not in (0,2,3,4,5) or not 0<=limit<=999:raise ValueError('Invalid match rules')
+            os.environ['FFA_RULES']=f'{teams},{limit},1'+',0'*10
         print('Use ~ for bot controls, map changes and restart. Idle bots remain on the field.')
     if not lobby:
         ip=ipaddress.IPv4Address(input('Host IPv4 address > ').strip())

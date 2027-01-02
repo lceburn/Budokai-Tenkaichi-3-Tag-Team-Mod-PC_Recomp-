@@ -372,12 +372,12 @@ def main():
         print('Confirmed KOs', scores, flush=True)
         assert len(scores) == 2 and scores[0][1:3] == scores[1][1:3]
         assert scores[0][3:] == ('1','1') and scores[1][3:] == ('2','2')
-        for index, at in enumerate(('3601', '4801')):
+        for index, at in enumerate(('3601', '5101')):
             expected = f'FFA respawn test: source={at} killer={scores[index][1]} victim={scores[index][2]} enemy=1 hp='
             rows = set()
             for name in ('host','guest','first','second'):
                 lines = [line for line in read(name).splitlines() if line.startswith(expected)]
-                assert lines and all(int(line.split('hp=')[1].split()[0]) > 0 for line in lines), (name, lines)
+                assert lines and all(int(line.split('hp=')[1].split()[0]) <= 0 for line in lines), (name, lines)
                 rows.update(lines)
             assert len(rows) == 1, rows
             print(rows, flush=True)

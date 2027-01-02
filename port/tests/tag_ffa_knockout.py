@@ -11,7 +11,7 @@ import uuid
 
 def verify(host, guest):
     schedule = re.findall(r'FFA KO slot=(\d+) body=(\d+) hide=(\d+)', host)
-    assert [(slot, ticks) for slot, ticks, _ in schedule] == [('3','0'), ('3','300'), ('3','300')], schedule
+    assert [(slot, ticks) for slot, ticks, _ in schedule] == [('3','0'), ('3','600'), ('3','600')], schedule
     scores = re.findall(r'FFA score frame=(\d+) killer=2 victim=3 kills=(\d+) deaths=(\d+)', host)
     assert [row[1:] for row in scores] == [('1','1'),('2','2'),('3','3')], scores
     for (_, ticks, hide), (ko, _, _) in zip(schedule, scores):
@@ -22,6 +22,9 @@ def verify(host, guest):
         for (_, _, hide), (mask, start), (clear, end) in zip(schedule, changes[1::2], changes[2::2]):
             assert (mask, clear) == ('8','0')
             assert int(start) == int(hide)+1 and int(end)-int(start) == 600, changes
+        voices = re.findall(r'FFA defeat voice actor=3 chara=31 line=42 status=(\d+) frame=(\d+)',log)
+        assert len(voices)==2 and all(status=='3' and 45<=int(tick)-int(score[0])<105
+                                      for (status,tick),score in zip(voices,scores[1:])), voices
         assert 'desync at' not in log.lower()
 
 
@@ -44,7 +47,7 @@ def main():
                 raise RuntimeError(job.returncode)
             files = [directory/'clients'/f'bt4-{role}.log' for role in ('host','guest')]
             logs = [f.read_text(errors='replace') if f.exists() else '' for f in files]
-            if all('tagnet: frame 6000,' in log for log in logs):
+            if all('tagnet: frame 6600,' in log for log in logs):
                 verify(*logs)
                 break
             time.sleep(1)

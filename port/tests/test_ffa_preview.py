@@ -8,6 +8,24 @@ from tag_checkpoint_direct_producer import PreviewConsole, preview_settings, pre
 
 
 class PreviewTest(unittest.TestCase):
+    def test_round_controls(self):
+        from unittest.mock import patch
+        with tempfile.TemporaryDirectory() as tmp, patch.dict('os.environ', {'FFA_RULES':'3,25,1,1,2'+',0'*8}):
+            path=Path(tmp)/'bots'
+            c=PreviewConsole(dict.fromkeys(range(5)),path)
+            rules=Path(str(path)+'.rules')
+            self.assertEqual(rules.read_bytes()[:8],bytes([3,25,0,1,3,0,1,2]))
+            self.assertEqual(c.menu(bytes([8,0])),'restart')
+            c.menu(bytes([9,0,0]))
+            self.assertEqual(c.limit,0)
+            c.menu(bytes([9,255,255]))
+            self.assertEqual(c.limit,0)
+            c.menu(bytes([10,1,255,3]))
+            self.assertEqual(rules.read_bytes()[7],3)
+            c.event(b'dual offer seat=1 start=3000')
+            c.menu(bytes([10,1,255,2]))
+            self.assertEqual(rules.read_bytes()[7],3)
+
     def test_roster_selection(self):
         import struct
         from tag_demo_library import pack

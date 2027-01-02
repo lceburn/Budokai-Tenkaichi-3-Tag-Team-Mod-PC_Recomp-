@@ -39,7 +39,9 @@ void TagLobbyMenu_Draw(void) {
     TagPracticeUi ui;int i,row=0;char label[128];
     static char guest[][24]={"Return to Practice","Change Fighter","Leave Lobby"};
     extern int TagNet_PersistentFfa(void);
+    extern int TagNet_RoundMenu(int);
     int dedicated=TagNet_PersistentFfa();
+    int teams=dedicated?TagNet_RoundMenu(0):0;
     if(!dedicated && !TagNet_IsPractice())return;
     TagNet_PracticeUi((u32)&ui);
     if(dedicated && !ui.visible)return;
@@ -54,15 +56,46 @@ void TagLobbyMenu_Draw(void) {
     Ps_Rect(0,0,512,448,Ps_Rgba(26,13,44,128),Ps_Rgba(69,35,82,128));
     Ps_Heading(256,18,dedicated?"DEDICATED SERVER":"PRACTICE LOBBY",1.45f,478,128);
     Ps_Text(256,58,dedicated?"The battle continues while this menu is open.":"The practice map keeps running while this menu is open.",.64f,478,3);
-    static char serverItems[][24]={"Resume","Leave Server","Add bot","Remove bot","All bots idle","All bots normal","Change map","Bot difficulty"};
-    for(i=0;i<(dedicated?(ui.host?8:2):3);i++) {
-        float y=90+i*(dedicated&&ui.host?38:42);u32 a=ui.choice==i?Ps_Rgba(255,235,158,128):Ps_Rgba(181,211,233,120);
+    static char serverItems[][24]={"Resume","Leave Server","Add bot","Remove bot","All bots idle","All bots normal","Change map","Bot difficulty","Restart map","Frag limit","Bot team","Change team"};
+    for(i=0;i<(dedicated?(ui.host?(teams?12:10):(teams && !TagNet_RoundMenu(2)?3:2)):3);i++) {
+        float y=90+i*(dedicated&&ui.host?25:42);u32 a=ui.choice==i?Ps_Rgba(255,235,158,128):Ps_Rgba(181,211,233,120);
         u32 b=ui.choice==i?Ps_Rgba(237,161,43,128):Ps_Rgba(103,120,169,120);
-        Ps_Quad(28,y,278,y,22,y+34,272,y+34,a,a,b,b);
-        Ps_Text(150,y+5,dedicated?serverItems[i]:guest[i],.77f,231,ui.choice==i?1:0);
+        float h=dedicated&&ui.host?23:34;
+        Ps_Quad(28,y,278,y,22,y+h,272,y+h,a,a,b,b);
+        Ps_Text(150,y+3,dedicated?serverItems[!ui.host && i==2?11:i]:guest[i],dedicated&&ui.host?.61f:.77f,231,ui.choice==i?1:0);
     }
     if(dedicated){
+        extern int TagNet_AdminPick(int);
+        if(teams && ui.choice==(ui.host?11:2)){
+            sprintf(label,"Team %d of %d",TagNet_AdminPick(11),teams);
+            Ps_Text(392,174,label,.78f,205,1);
+            Ps_Text(392,215,"Left / Right to choose",.58f,207,3);
+            Ps_Text(392,244,"Confirm to request",.58f,207,3);
+            return;
+        }
         if(ui.host){
+            if(ui.choice==8){
+                Ps_Text(392,175,"Reset scores and restart",.55f,208,1);
+                Ps_Text(392,212,"Players reconnect",.59f,207,3);
+                return;
+            }
+            if(ui.choice==9){
+                int limit=TagNet_RoundMenu(1);
+                if(limit)sprintf(label,"%d kills",limit);else sprintf(label,"Unlimited");
+                Ps_Text(392,174,label,.78f,205,1);
+                Ps_Text(392,215,"Left / Right: 1",.57f,207,3);
+                Ps_Text(392,246,"L1 / R1: 5",.57f,207,3);
+                return;
+            }
+            if(ui.choice==10){
+                int slot=TagNet_AdminPick(10);
+                if(slot>=0)sprintf(label,"Bot %d   /   Team %d",slot+1,TagNet_AdminPick(12));
+                else sprintf(label,"No bots");
+                Ps_Text(392,174,label,.68f,205,1);
+                Ps_Text(392,215,"Left / Right: bot",.57f,207,3);
+                Ps_Text(392,246,"L1 / R1: team",.57f,207,3);
+                return;
+            }
             extern int TagNet_AdminPick(int);
             extern void TagNet_MenuName(s32,s32,u32,s32);
             int id=TagNet_AdminPick(ui.choice);
