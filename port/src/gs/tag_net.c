@@ -1104,13 +1104,14 @@ int TagNet_FfaListener(void){
 int TagNet_PersistentFfa(void){
  return getenv("BT3_PERSISTENT_FFA") && getenv("BT3_LOCAL_RELAY_DEMO") && independent_seat();
 }
-static struct {unsigned mask;int owner[TN_PLAYERS],slot[TN_PLAYERS];} ffaKo[RING];
+static struct {unsigned mask;int owner[TN_PLAYERS],slot[TN_PLAYERS],linger[TN_PLAYERS];} ffaKo[RING];
 static unsigned botReturn[TN_PLAYERS];
 static int ffa_bot_owned(int slot);
 static unsigned ffaKills[TN_PLAYERS],ffaDeaths[TN_PLAYERS];
-void TagNet_FfaKo(int victim,int source,int slot){
+void TagNet_FfaKo(int victim,int source,int slot,int linger){
  if((!host && role!=1) || !TagNet_PersistentFfa() || (unsigned)victim>=TN_PLAYERS)return;
  ffaKo[frame%RING].slot[victim]=slot;
+ ffaKo[frame%RING].linger[victim]=linger;
  ffaKo[frame%RING].mask|=1u<<victim;
  ffaKo[frame%RING].owner[victim]=source==victim || (unsigned)source>=TN_PLAYERS?-1:source;
 }
@@ -1138,7 +1139,9 @@ static void ffa_score(unsigned at){
   /* Only the pad producer schedules a confirmed KO. Vacancies travel in
      recorded inputs, so late joiners never need a local countdown. */
   if((unsigned)slot<TN_PLAYERS && ffa_bot_owned(slot)){
-   botReturn[slot]=frame+inputDelay+600;
+   unsigned hold=ffaKo[at%RING].linger[v]?300u:0u;
+   botReturn[slot]=frame+inputDelay+hold+600;
+   fprintf(stderr,"FFA KO slot=%d body=%u hide=%u\n",slot,hold,botReturn[slot]-600);
    fprintf(stderr,"FFA bot return slot=%d confirmed=%u due=%u\n",slot,at,botReturn[slot]);
   }
   if(!host)continue;
@@ -1148,6 +1151,11 @@ static void ffa_score(unsigned at){
   fprintf(stderr,"FFA score frame=%u killer=%d victim=%d kills=%u deaths=%u\n",
           at,k,v,k>=0?ffaKills[k]:0,ffaDeaths[v]);
  }
+}
+int TagNet_FfaBeamProbe(void){
+ const char *arg=getenv("BT3_FFA_KO_PROBE");
+ if(!arg || *arg!='2')return 0;
+ return frame==2401?1:frame==2421?2:0;
 }
 int TagNet_FfaProbe(void){
  if(!getenv("BT3_FFA_KO_PROBE"))return 0;
@@ -2042,6 +2050,10 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
     pad[14]=chosen[slot];pad[15]=chosen[slot]?0xb0:0;
     pad[16]=pad[17]=0;
     if(!(mask&(1u<<slot)) || at<botReturn[slot]){
+        /* Neutral, still present during the fall. Follow with 600 vacant ticks. */
+        if((mask&(1u<<slot)) && botReturn[slot]-at>600){
+            botSetting[slot]=0;pad[16]=0xa1;pad[17]=0xb6;return;
+        }
         botSetting[slot]=0;pad[16]=0xfa;pad[17]=0xce;return;
     }
     unsigned level=levels[slot];
@@ -2053,6 +2065,7 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
     }
     /* Let both input producers publish the initial neutral arena before
        starting native combat. elapsed counts battle ticks, not wall time. */
+    pad[16]=0xa1;pad[17]=0xb6; /* recorded idle bot, distinct from a human */
     if(elapsed<90){botSetting[slot]=0;return;}
     if(!setting)return;
     pad[16]=0xa1;pad[17]=0xb7;
@@ -2060,6 +2073,12 @@ static void preview_bot(int slot,unsigned at,unsigned char *pad,unsigned elapsed
     if(!pad[12] && !pad[13])pad[12]=pad[13]=127;
     if(meleeOnly)pad[11]&=~4u;
     if(at%1200==0)fprintf(stderr,"FFA AI pad slot=%d setting=%d buttons=%u x=%u y=%u\n",slot,setting-1,get32(pad+8),pad[12],pad[13]);
+}
+int TagNet_FfaBotPad(int slot){
+    unsigned char pad[PAD];
+    if((unsigned)slot>=TN_PLAYERS)return 0;
+    TagNet_Input(slot,pad);
+    return pad[16]==0xa1 && (pad[17]==0xb6 || pad[17]==0xb7);
 }
 int TagNet_FfaVacant(int slot){
     unsigned char pad[PAD];

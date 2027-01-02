@@ -531,8 +531,8 @@ def run_session(a,retry=False):
   cmd+=['--env','BT3_PERSISTENT_FFA=1','--env','BT3_CHECKPOINT_PRELOAD_QUEUE=1']
   if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_STOCK_R3_TEST')=='1':
    cmd+=['--env','BT3_DEMO_FULL_ONLY=1']
-  if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_KO_PROBE')=='1':
-   cmd+=['--env','BT3_FFA_KO_PROBE=1','--env','BT3_DEMO_FULL_ONLY=1']
+  if not getattr(sys,'frozen',False) and os.environ.get('BT3_FFA_KO_PROBE') in ('1','2'):
+   cmd+=['--env','BT3_FFA_KO_PROBE='+os.environ['BT3_FFA_KO_PROBE'],'--env','BT3_DEMO_FULL_ONLY=1']
   if a.fighters>=5 and not getattr(sys,'frozen',False):
    cmd+=['--env','BT3_TAG_HIT_TRACE=1']
   if a.fighters>=5:

@@ -71,6 +71,9 @@ const char *TagLobby_Prompt(void) {
 static BtlMgrGauge *gauge(int i) {return (BtlMgrGauge *)BtlMember_GetActiveGauge((BtlMemberChr *)BtlChar_Get(i));}
 static unsigned ffaVacant;
 static int ffaBoundKey[TL_ACTORS],ffaLoadingKey;
+static unsigned ffaFallen,ffaVapor;
+static void ffa_recover(int i);
+void TagLobby_FfaVaporized(int i){if((unsigned)i<TN_PLAYERS)ffaVapor|=1u<<i;}
 static int off_field(int i){return (unsigned)i<10 && (ffaVacant&(1u<<i));}
 int TagLobby_Vacant(int i){return off_field(i);}
 /* Aura, glow and lightning tasks can outlive the active fighter. Filter
@@ -83,7 +86,10 @@ s32 TagLobby_VacantObject(s32 objId) {
     return 0;
 }
 int TagLobby_Hidden(int i) {return off_field(i) || (!practice && reloading>=0 && reloading==i) || (practice && ((unsigned)i>=TL_ACTORS || !world.actors[i].enabled || reloading==i || (rejoinReloads&(1u<<i))));}
-int TagLobby_CanContact(int a,int b) {return !off_field(a) && !off_field(b) && (!practice || TlPractice_CanHit(&world,a,b));}
+int TagLobby_CanContact(int a,int b) {
+    if(ffaFallen && (((unsigned)a<TN_PLAYERS && (ffaFallen&(1u<<a))) ||
+                     ((unsigned)b<TN_PLAYERS && (ffaFallen&(1u<<b)))))return 0;
+    return !off_field(a) && !off_field(b) && (!practice || TlPractice_CanHit(&world,a,b));}
 void TagLobby_Contact(int a,int b) {if(practice)TlPractice_Contact(&world,a,b);}
 int TagLobby_CpuActive(int a) {return !practice || TlPractice_CpuActive(&world,a);}
 const char *TagLobby_Label(int a) {
@@ -97,7 +103,7 @@ int TagLobby_Enemy(int a,int b) {
     return world.actors[a].opponent==b || (world.actors[a].member>0 && world.actors[b].member<0 && world.actors[b].opponent<0);
 }
 void TagLobby_Reset(void) {
-    memset(ffaBoundKey,0,sizeof(ffaBoundKey));ffaLoadingKey=0;ffaVacant=0;
+    memset(ffaBoundKey,0,sizeof(ffaBoundKey));ffaLoadingKey=0;ffaVacant=ffaFallen=ffaVapor=0;
     if(!practice)return;
     TlPractice_Init(&world,&room,40000);positioned=testTicks=0;
 }
@@ -262,6 +268,10 @@ void TagLobby_Update(void) {
         extern int TagNet_FfaVacant(int);
         extern void TagNet_FfaFieldReport(unsigned);
         unsigned next=0;
+        /* Reconstruct the no-contact mask from restored HP on each tick.
+           A receiver may have started from a checkpoint halfway through a fall. */
+        ffaFallen=0;
+        for(i=0;i<TagTeam_Count();i++)if(gauge(i)->health<=0)ffaFallen|=1u<<i;
         for(i=0;i<TagTeam_Count();i++){
             int actor=TagTeam_ControlActor(i);
             if((unsigned)actor<10 && TagNet_FfaVacant(i))next|=1u<<actor;
@@ -274,6 +284,8 @@ void TagLobby_Update(void) {
             unsigned bit=1u<<i;
             if(next&bit){
                 if(!(ffaVacant&bit)){
+                    if(gauge(i)->health<=0)ffa_recover(i);
+                    ffaFallen&=~bit;
                     extern void BtlScene_ResetCharacter(s32);
                     BtlScene_ResetCharacter(BattleSide_GetObjId(i));
                 }
@@ -282,7 +294,7 @@ void TagLobby_Update(void) {
             else if((ffaVacant&bit) && reloading!=i)BtlObj_Get(BattleSide_GetObjId(i))->active=1;
         }
         ffaVacant=next;TagNet_FfaFieldReport(next);
-    }else ffaVacant=0;
+    }else ffaVacant=ffaFallen=0;
     if(!practice){
         extern s32 TagNet_FfaReplacement(s32);
         extern int TagNet_FfaDamagePending(void);
@@ -334,7 +346,9 @@ void TagLobby_Update(void) {
     }
 }
 extern int TagNet_PersistentFfa(void),TagNet_FfaProbe(void);
-extern void TagNet_FfaKo(int,int,int);
+extern void TagNet_FfaKo(int,int,int,int);
+extern int TagNet_FfaBotPad(int);
+extern void Voice_PlayChara(s32,s32,s32);
 static int fatalOwner[TN_PLAYERS];
 void TagLobby_FfaDamage(s32 victim,s32 source){
     if(TagNet_PersistentFfa() && (u32)victim<(u32)TagTeam_Count() && gauge(victim)->health<=0)
@@ -359,9 +373,6 @@ static void ffa_recover(int i){
         }
         if(j==TagTeam_Count()){pos=p;break;}
     }
-    { int slot=0;
-      while(slot<TagTeam_Count() && TagTeam_ControlActor(slot)!=i)slot++;
-      TagNet_FfaKo(i,fatalOwner[i]-1,slot<TagTeam_Count()?slot:-1); }
     BtlPartner_Release(c);
     memset(&((BtlMemberChr *)c)->queue,0,sizeof(((BtlMemberChr *)c)->queue));
     gauge(i)->health=gauge(i)->healthMax;
@@ -375,13 +386,45 @@ static void ffa_recover(int i){
 void TagLobby_AfterUpdate(void) {
     if(TagNet_PersistentFfa() && BtlSeq_IsFighting()){
         int v=TagTeam_ControlActor(3),k=TagTeam_ControlActor(2),a;
+        extern int TagNet_FfaBeamProbe(void);
+        int phase=TagNet_FfaBeamProbe();
+        if(phase && v>=0 && k>=0){
+            extern s32 BtlAct_GetTechniqueAction(BtlMgrChr *,s32);
+            if(phase==1){
+                for(a=0;a<2;a++){
+                    int side=a?v:k,j;
+                    BtlMgrChr *c=BtlChar_Get(side);
+                    Vec4 pos={0,100,a?60:-60,1},rot={0,a?3.14159265f:0,0,0};
+                    BtlAct_ClearQueue(c);BtlAct_Request(c,0xB);
+                    BtlChar_Place(c,&pos,&rot,BtlStage_FindZoneNear(-1,&pos));
+                    for(j=0;j<TagTeam_Count() && TagTeam_Target(side)!=(a?k:v);j++)TagTeam_CycleTarget(side);
+                }
+                gauge(v)->health=1;gauge(k)->ki=gauge(k)->kiMax;
+            }else BtlAct_Request(BtlChar_Get(k),BtlAct_GetTechniqueAction(BtlChar_Get(k),2));
+        }
         if(TagNet_FfaProbe() && v>=0 && k>=0){
             extern s32 TagBalance_Damage(void *,s32,s32,s32);
             TagBalance_Damage(BtlChar_Get(v),gauge(v)->health+1000,0x1C3,k);
         }
         for(a=0;a<TagTeam_Count();a++){
             if(off_field(a))BtlObj_Get(BattleSide_GetObjId(a))->active=0;
-            else if(gauge(a)->health<=0)ffa_recover(a);
+            else if(gauge(a)->health<=0){
+                unsigned bit=1u<<a;
+                int slot=0,bot,linger;
+                while(slot<TagTeam_Count() && TagTeam_ControlActor(slot)!=a)slot++;
+                if(slot==TagTeam_Count())slot=-1;
+                bot=TagNet_FfaBotPad(slot);
+                linger=bot && !(ffaVapor&bit);
+                if(!(ffaFallen&bit)){
+                    TagNet_FfaKo(a,fatalOwner[a]-1,slot,linger);
+                    if(linger && !TagNet_Resim() && !TagNet_CheckpointCatchup()){
+                        /* Same defeat line as BtlSeqWinTalk. No cut or pose change. */
+                        Voice_PlayChara(a,BtlObj_Get(BattleSide_GetObjId(a))->chara,0x2A);
+                    }
+                }
+                if(linger)ffaFallen|=bit;
+                else {ffaFallen&=~bit;ffa_recover(a);}
+            }
             else if(ffaBoundKey[a] && reloading!=a){
                 extern void TagNet_FfaFormReport(int,int,int,int,int);
                 BtlMgrChr *c=BtlChar_Get(a);
@@ -400,6 +443,7 @@ void TagLobby_AfterUpdate(void) {
             Vec4 p=((BtlMovePose *)&BtlChar_Get(v)->pose)->pos;
             TagNet_FfaProbeReport(k,v,TagTeam_IsEnemy(k,v),gauge(v)->health,(int)p.x,(int)p.z);
         }
+        ffaVapor=0;
         memset(fatalOwner,0,sizeof(fatalOwner));
         return;
     }

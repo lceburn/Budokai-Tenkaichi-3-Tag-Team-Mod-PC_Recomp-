@@ -480,6 +480,19 @@ s32 BtlColl_GuardStrike(BtlCollChr *chr, BtlCollHit *hit) {
     return 1;
 }
 
+/* Use the lethal collision itself. Rush, ultimate and multi-shot attacks
+   can share this damage path with a single Blast 2 beam or ball. */
+static void FfaSuperDamage(BtlCollChr *chr,BtlCollChr *atk,BtlCollHit *hit,s32 dmg,s32 flags) {
+    int slot=hit->owner->slot;
+    extern int TagNet_PersistentFfa(void);
+    extern void TagLobby_FfaVaporized(int);
+    int vapor=TagNet_PersistentFfa() && (slot==2 || slot==3) &&
+        hit->type==BTL_HIT_TECH && TagCombat_SuperProjectileSupported(hit->task) &&
+        BtlSuper_GetShots(atk,slot)==1 && BtlMember_GetActiveGauge(chr)->health>0;
+    if(TagBalance_Damage(chr,dmg,flags,hit->ownerId)>0 && vapor &&
+       BtlMember_GetActiveGauge(chr)->health<=0)TagLobby_FfaVaporized(chr->side);
+}
+
 /* A rush attack (slot 2..4) hits a guarding fighter. Catch reactions (0x1D, 0x1E, 0x22) are swallowed with only a
  * sound when BtlParam_GetUnk2 is 4 and the technique lacks bit 0x8000000; unblockable techniques (bit 1) go through. */
 s32 BtlColl_GuardRush(BtlCollChr *chr, BtlCollHit *hit) {
@@ -547,7 +560,7 @@ s32 BtlColl_GuardRush(BtlCollChr *chr, BtlCollHit *hit) {
         BtlChar_SetFlag(chr, 0x67);
         break;
     }
-    TagBalance_Damage(chr, BtlSuper_GetDamage(atk, slot, 1, 0), 0xC, hit->ownerId);
+    FfaSuperDamage(chr, atk, hit, BtlSuper_GetDamage(atk, slot, 1, 0), 0xC);
     BtlColl_PlayHitSound(NULL, hit, BtlSuper_GetHitSound(atk, slot, alt));
     if (alt) {
         BtlMove_SetImpulseDir(chr, &dir, BtlSuper_GetGuardPush(atk, slot));
@@ -837,7 +850,7 @@ void BtlColl_ApplyRushHit(BtlCollChr *chr, BtlCollChr *atk, BtlCollHit *hit, s32
         fl = 0x2000100;
         break;
     }
-    TagBalance_Damage(chr, dmg, fl, hit->ownerId);
+    FfaSuperDamage(chr, atk, hit, dmg, fl);
     BtlCharApi_ShakeCamsNear(&hit->pos, 100.0f, 1500.0f, 5.0f, 0.3f);
     BtlCharApi_RumbleNear(&hit->pos, 100.0f, 1000.0f, 1.0f, 0.3f);
     BtlChar_SetHeldFlag(chr, 0x1D);
@@ -901,7 +914,7 @@ void BtlColl_ApplyRushNoFlinch(BtlCollChr *chr, BtlCollChr *atk, BtlCollHit *hit
         fl = 0x2000100;
         break;
     }
-    TagBalance_Damage(chr, dmg, fl, hit->ownerId);
+    FfaSuperDamage(chr, atk, hit, dmg, fl);
     n = BtlSuper_GetRecoilDamage(atk, slot);
     if (n > 0) {
         if (BtlMember_Damage(atk, n, 0x42B)) {
