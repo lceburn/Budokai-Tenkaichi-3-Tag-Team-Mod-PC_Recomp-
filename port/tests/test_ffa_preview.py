@@ -159,6 +159,27 @@ class PreviewTest(unittest.TestCase):
             preview_scores(b'FFA label seat='+msg,{},names)
         self.assertEqual(names,{0:'Custom Name',1:'Stock'})
 
+    def test_live_bot_difficulty(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/'bot.bin'
+            prompt=PreviewConsole({i:[0,0] for i in range(5)},path)
+            prompt.roster=[0,31,-1,-1,-1]
+            prompt.menu_file=Path(tmp)/'admin.list'
+            prompt.bot_command('bots 2')
+            prompt.bot_command('difficulty 2 normal')
+            baseline=path.read_bytes()
+            for choice,wire in enumerate((0,1,2,4,5,3)):
+                prompt.menu(bytes([7,0,0,choice]))
+                self.assertEqual(path.read_bytes()[3],wire)
+                self.assertEqual(path.read_bytes()[4:],baseline[4:])
+                self.assertEqual(prompt.menu_file.read_bytes()[-2],choice)
+            prompt.menu(bytes([7,0,31,0]))
+            prompt.menu(bytes([7,0,0,6]))
+            self.assertEqual(prompt.levels[0],'idle')
+            prompt.menu(bytes([3,0]))
+            prompt.menu(bytes([7,0,0,1]))
+            self.assertNotIn(0,prompt.bots)
+
     def test_host_menu(self):
         prompt=PreviewConsole({i:[0,0] for i in range(5)})
         prompt.names={0:"First",31:"Second"}

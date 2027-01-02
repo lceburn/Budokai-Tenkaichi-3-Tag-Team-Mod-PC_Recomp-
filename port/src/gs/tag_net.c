@@ -175,7 +175,7 @@ static void ffa_filter_confirm(unsigned char *pad){
     else pad[1]|=0x40;
 }
 static int menuFighter=-1,menuMap,menuBot,menuMaps,menuBots;
-static unsigned char menuStages[99],menuRoster[20];
+static unsigned char menuStages[99],menuRoster[20],menuLevels[10];
 static void read_admin(const char *path){
     char file[1024];
     menuMap=menuBot=menuMaps=menuBots=0;menuFighter=-1;
@@ -184,15 +184,20 @@ static void read_admin(const char *path){
     int n=fgetc(f);
     if(n>0 && n<=99 && fread(menuStages,1,n,f)==(size_t)n){
         menuMaps=n;n=fgetc(f);
-        if(n>0 && n<=10 && fread(menuRoster,2,n,f)==(size_t)n){menuBots=n;menuBot=n-1;}
+        if(n>0 && n<=10 && fread(menuRoster,2,n,f)==(size_t)n &&
+           fread(menuLevels,1,n,f)==(size_t)n){
+            menuBots=n;menuBot=n-1;
+            for(int i=0;i<n;i++)if(menuLevels[i]>=6 || menuRoster[2*i]>=10)menuBots=0;
+        }
     }
     fclose(f);
 }
 int TagNet_AdminPick(int row){
     if(row==2)return menuFighter;
     if(row==6 && menuMaps)return menuStages[menuMap];
-    if(row==3 && menuBots)return menuRoster[2*menuBot];
-    if(row==7 && menuBots)return menuRoster[2*menuBot+1];
+    if((row==3 || row==7) && menuBots)return menuRoster[2*menuBot];
+    if(row==8 && menuBots)return menuRoster[2*menuBot+1];
+    if(row==9 && menuBots)return menuLevels[menuBot];
     return -1;
 }
 static unsigned practiceButtons;
@@ -3338,7 +3343,9 @@ void TagNet_Tick(unsigned blank) {
                     if(practiceMenu)read_admin(getenv("BT3_FFA_ADMIN_FILE"));}
                 else if(practiceMenu){
                     const char *admin=getenv("BT3_FFA_ADMIN_FILE");
-                    int choices=admin?7:2;
+                    int choices=admin?8:2;
+                    if(admin && practiceChoice==7 && menuBots && (edge&0xc00))
+                        menuLevels[menuBot]=(menuLevels[menuBot]+(edge&0x800?1:5))%6;
                     if(admin && (edge&0xa0)){
                         int dir=edge&32?1:-1;
                         if(practiceChoice==2){
@@ -3347,19 +3354,23 @@ void TagNet_Tick(unsigned blank) {
                                 if(menuFighter<0 || PortGame_IsOnlineCharacter(menuFighter))break;
                             }
                         }
-                        if(practiceChoice==3 && menuBots)menuBot=(menuBot+dir+menuBots)%menuBots;
+                        if((practiceChoice==3 || practiceChoice==7) && menuBots)menuBot=(menuBot+dir+menuBots)%menuBots;
                         if(practiceChoice==6 && menuMaps)menuMap=(menuMap+dir+menuMaps)%menuMaps;
                     }
                     if(edge&0x50)practiceChoice=(practiceChoice+((edge&16)?choices-1:1))%choices;
                     if(edge&0x1000)practiceMenu=0;
                     if(edge&0x4000){
-                        if(admin && practiceChoice>=2){
+                        if(admin && practiceChoice==7 && !menuBots){}
+                        else if(admin && practiceChoice>=2){
                             FILE *f=fopen(admin,"wb");
                             if(f){
                                 int value=TagNet_AdminPick(practiceChoice);
                                 if(practiceChoice==6)pending_map(value);
-                                if(value>=0){fputc(practiceChoice,f);fputc(value,f);}
-                                else if(practiceChoice!=6)fputc('0'+practiceChoice,f);
+                                if(value>=0){
+                                    fputc(practiceChoice,f);fputc(value,f);
+                                    if(practiceChoice==7){fputc(TagNet_AdminPick(8),f);fputc(TagNet_AdminPick(9),f);}
+                                }
+                                else if(practiceChoice!=6 && practiceChoice!=7)fputc('0'+practiceChoice,f);
                                 fclose(f);
                             }
                             practiceMenu=0;

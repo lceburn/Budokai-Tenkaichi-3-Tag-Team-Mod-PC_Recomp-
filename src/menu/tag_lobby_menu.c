@@ -54,9 +54,9 @@ void TagLobbyMenu_Draw(void) {
     Ps_Rect(0,0,512,448,Ps_Rgba(26,13,44,128),Ps_Rgba(69,35,82,128));
     Ps_Heading(256,18,dedicated?"DEDICATED SERVER":"PRACTICE LOBBY",1.45f,478,128);
     Ps_Text(256,58,dedicated?"The battle continues while this menu is open.":"The practice map keeps running while this menu is open.",.64f,478,3);
-    static char serverItems[][24]={"Resume","Leave Server","Add bot","Remove bot","All bots idle","All bots normal","Change map"};
-    for(i=0;i<(dedicated?(ui.host?7:2):3);i++) {
-        float y=90+i*42;u32 a=ui.choice==i?Ps_Rgba(255,235,158,128):Ps_Rgba(181,211,233,120);
+    static char serverItems[][24]={"Resume","Leave Server","Add bot","Remove bot","All bots idle","All bots normal","Change map","Bot difficulty"};
+    for(i=0;i<(dedicated?(ui.host?8:2):3);i++) {
+        float y=90+i*(dedicated&&ui.host?38:42);u32 a=ui.choice==i?Ps_Rgba(255,235,158,128):Ps_Rgba(181,211,233,120);
         u32 b=ui.choice==i?Ps_Rgba(237,161,43,128):Ps_Rgba(103,120,169,120);
         Ps_Quad(28,y,278,y,22,y+34,272,y+34,a,a,b,b);
         Ps_Text(150,y+5,dedicated?serverItems[i]:guest[i],.77f,231,ui.choice==i?1:0);
@@ -66,17 +66,24 @@ void TagLobbyMenu_Draw(void) {
             extern int TagNet_AdminPick(int);
             extern void TagNet_MenuName(s32,s32,u32,s32);
             int id=TagNet_AdminPick(ui.choice);
-            if(ui.choice==3 && id>=0){
-                int fighter=TagNet_AdminPick(7);
+            if((ui.choice==3 || ui.choice==7) && id>=0){
+                int fighter=TagNet_AdminPick(8);
                 sprintf(label,"Slot %d",id+1);
                 Ps_Text(392,135,label,.7f,205,1);
-                id=fighter==255?-1:fighter;
+                id=fighter==255?(id%2?31:3):fighter;
             }
-            if(ui.choice==2 || ui.choice==3 || ui.choice==6){
+            if(ui.choice==2 || ui.choice==3 || ui.choice==6 || ui.choice==7){
                 if(id>=0)TagNet_MenuName(ui.choice==6,id,(u32)label,sizeof(label));
-                else sprintf(label,"%s",ui.choice==3?"No selection":"Default");
+                else sprintf(label,"%s",(ui.choice==3 || ui.choice==7)?"No bots":"Default");
                 Ps_Text(392,174,label,.68f,205,1);
-                Ps_Text(392,215,"Left / Right to choose",.58f,207,3);
+                if(ui.choice==7 && id>=0){
+                    static char levels[][16]={"Easy","Normal","Hard","Very Hard","Z Hard","Idle"};
+                    int level=TagNet_AdminPick(9);
+                    if((unsigned)level<6)Ps_Text(392,218,levels[level],.82f,205,1);
+                    Ps_Text(392,263,"Left / Right: bot",.56f,199,3);
+                    Ps_Text(392,288,"L1 / R1: difficulty",.56f,199,3);
+                    Ps_Text(392,313,"Confirm to apply",.56f,199,3);
+                }else if(ui.choice!=7)Ps_Text(392,215,"Left / Right to choose",.58f,207,3);
                 if(ui.choice==6)
                     Ps_Text(256,400,"Confirm restarts the match and resets scores. Players reconnect.",.59f,476,3);
             }

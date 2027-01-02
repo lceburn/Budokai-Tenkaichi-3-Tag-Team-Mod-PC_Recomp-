@@ -258,6 +258,8 @@ def preview_scores(line, board, names=None):
  else:print(f'{label(victim)} was knocked out',flush=True)
  print('Kills / deaths   '+'   '.join(f'{label(i)}  {k}/{d}' for i,(k,d) in sorted(board.items())),flush=True)
 
+MENU_LEVELS=('easy','normal','hard','veryhard','zhard','idle')
+
 class PreviewConsole:
  """A nonblocking host prompt. Never pass user input to a shell."""
  def __init__(self,board,controls=None):
@@ -288,7 +290,7 @@ class PreviewConsole:
   self.bots=free[:wanted]
   if hasattr(self,'menu_file'):
    pending=self.menu_file.with_suffix('.tmp')
-   pending.write_bytes(bytes([len(self.maps),*self.maps,len(self.bots),*(x for i in self.bots for x in (i,self.roster[i]%256))]))
+   pending.write_bytes(bytes([len(self.maps),*self.maps,len(self.bots),*(x for i in self.bots for x in (i,self.roster[i]%256)),*(MENU_LEVELS.index(self.levels.get(i,self.level)) for i in self.bots)]))
    try:pending.replace(self.menu_file)
    except PermissionError:pass
   if self.controls:
@@ -345,6 +347,11 @@ class PreviewConsole:
   direct={b'2':'addbot',b'3':'removebot',b'4':'difficulty idle',b'5':'difficulty normal'}
   if data in direct:
    self.bot_command(direct[data])
+   return
+  if len(data)==4 and data[0]==7:
+   _,slot,fighter,level=data
+   if slot in self.bots and slot not in self.seats and self.roster[slot]%256==fighter and level<len(MENU_LEVELS):
+    self.bot_command(f'difficulty {slot+1} {MENU_LEVELS[level]}')
    return
   if len(data)!=2:return
   kind,value=data
@@ -512,6 +519,8 @@ def run_session(a,retry=False):
     cmd+=['--client-env','watch0:BT3_STICK_TEST=26000,0,0,0,0,0']
    if os.environ.get('FFA_ADMIN_PATH'):
     cmd+=['--client-env','watch0:BT3_FFA_ADMIN_FILE='+os.environ['FFA_ADMIN_PATH']]
+   if os.environ.get('BT3_TAG_PHYSICS_TRACE')=='1':
+    cmd+=['--client-env','watch0:BT3_TAG_PHYSICS_TRACE=1']
    if os.environ.get('FFA_PARENT_WINDOW'):
     cmd+=['--client-env','watch0:BT3_FFA_PARENT='+os.environ['FFA_PARENT_WINDOW']]
    if getattr(sys,'frozen',False):

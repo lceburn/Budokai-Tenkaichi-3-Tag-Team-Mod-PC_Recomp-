@@ -149,11 +149,37 @@ static bool tag_combo(const char *label,int *value,const char *items) {
     while(*items && count<16){translated[count++]=Port_TagText(items);items+=strlen(items)+1;}
     return ImGui::Combo(label,value,translated,count);
 }
+// Presentation only. Never part of the host agreement or rollback state.
+static std::atomic<int> ragdollEnabled{-1},ragdollIntensity{100};
+extern "C" int Port_RagdollIntensity(void) {
+    static std::once_flag init;
+    std::call_once(init,[]{
+        ragdollIntensity=std::clamp(Port_Setting("ragdoll_intensity",100),1,100);
+        ragdollEnabled=Port_Setting("active_ragdolls",0)!=0;
+    });
+    return ragdollEnabled.load()?ragdollIntensity.load():0;
+}
+static void ragdollSettings() {
+    bool enabled=Port_RagdollIntensity()>0;
+    int strength=ragdollIntensity.load();
+    bool changed=ImGui::Checkbox("Active Ragdolls",&enabled);
+    ImGui::BeginDisabled(!enabled);
+    changed|=ImGui::SliderInt("Ragdoll Intensity",&strength,1,100,"%d%%",ImGuiSliderFlags_AlwaysClamp);
+    ImGui::EndDisabled();
+    ImGui::TextDisabled("Local impact animations only. No change to damage or recovery.");
+    if(changed){
+        ragdollIntensity=strength;ragdollEnabled=enabled;
+        Port_SettingSave("active_ragdolls",enabled);
+        Port_SettingSave("ragdoll_intensity",strength);
+        Port_SettingsWrite();
+    }
+}
 void TagHud_Settings() {
     if (!getenv("BT3_TAG_TEAM")) return;
     ImGui::SeparatorText(Port_TagText("Mod Settings"));
     for(int group=0;group<TAG_OPTION_GROUP_COUNT;group++) {
         if(!ImGui::TreeNode(Port_TagText(tagOptionGroups[group]))) continue;
+        if(group==tagOptionInfo[TAG_OPT_CPU_TRANSFORM].group)ragdollSettings();
         for(int i=0;i<TAG_OPT_COUNT;i++) {
             auto o=tagOptionInfo[i]; if(o.group!=group) continue;
             o.label=Port_TagText(o.label);o.help=Port_TagText(o.help);
