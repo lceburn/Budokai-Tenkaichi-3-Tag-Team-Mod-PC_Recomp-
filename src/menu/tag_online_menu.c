@@ -34,6 +34,7 @@ static s32 pendingPick=-1;
 void TagOnlineMenu_Open(void);
 void TagOnlineMenu_Close(void);
 static char serverEntry[64];
+static s32 serverTeams,fragLimit,balanceTeams=1,botTeam[10];
 static s32 botFighter[10]={-1,-1,-1,-1,-1,-1,-1,-1,-1,-1};
 static u32 serverIp=0x7f000001,botLevels=0x9249249;
 static s32 capacity=5,startingBots=2,serverMap=2;
@@ -210,7 +211,9 @@ static void launchPreview(s32 role,s32 fighter,TsMember *member) {
         for(k=0;k<8;k++)selected.items[k]=member->items.id[k];
     }
     {
-        s32 maps[150];
+        s32 maps[163];
+        maps[150]=serverTeams;maps[151]=fragLimit;maps[152]=balanceTeams;
+        for(k=0;k<10;k++)maps[153+k]=botTeam[k];
         for(k=0;k<10;k++)maps[140+k]=(botLevels>>(3*k))&7;
         for(k=0;k<10;k++)maps[130+k]=botFighter[k];
         maps[0]=serverMap;maps[1]=dedicated_choices(maps+2);
@@ -274,6 +277,16 @@ static void activate(s32 id) {
             s32 shift=3*(id-3);
             botLevels=(botLevels&~(7u<<shift))|(((((botLevels>>shift)&7)+1)%6)<<shift);
         }
+        if(id==15){
+            serverTeams=serverTeams==5?0:serverTeams?serverTeams+1:2;
+            for(i=0;i<10;i++)if(botTeam[i]>serverTeams)botTeam[i]=0;
+        }
+        if(id==16){
+            static const int limits[]={5,10,15,20,25,30,50,100,0};
+            for(i=0;limits[i] && limits[i]<=fragLimit;i++){}
+            fragLimit=limits[i];
+        }
+        if(id==17 && serverTeams)balanceTeams=!balanceTeams;
         if(id==13)launchPreview(0,0,NULL);
         if(id==14)go(DEDICATED,3);
     } else if(page==ADDRESS) {
@@ -434,6 +447,12 @@ static void input(void) {
     }
     if((p&PADG_START) && page==ROOM)ready();
     if((p&PADG_SQUARE) && page==ROOM && !bracket.active)remove_slot(focus);
+    if(page==BOT_SETUP && focus==16 && (p&(PADG_L1|PADG_R1))){
+        fragLimit=Ps_Wrap(fragLimit+(p&PADG_L1?-1:1),0,999);return;
+    }
+    if(page==BOT_SETUP && serverTeams && focus>=3 && focus<3+startingBots && (p&(PADG_L2|PADG_R2))){
+        botTeam[focus-3]=Ps_Wrap(botTeam[focus-3]+(p&PADG_L2?-1:1),0,serverTeams);return;
+    }
     if(page==BOT_SETUP && focus>=3 && focus<3+startingBots && (p&(PADG_L1|PADG_R1))) {
         s32 *id=&botFighter[focus-3],step=(p&PADG_L1)?-1:1;
         do {*id=Ps_Wrap(*id+step,-1,PortGame_CharacterCount()-1);}
@@ -501,17 +520,27 @@ static void dedicated(void) {
         text(256,333,"Use the host PC LAN IP on both PCs. 127.0.0.1 is local only.",.61f,435,3);
         button(6,48,361,136,30,"Back",1);
     }else{
-        heading("SERVER SETUP","SELECT A SETTING TO CYCLE IT   -   FREE FOR ALL");
+        heading("SERVER SETUP","SELECT TO CYCLE   /   L1 + R1 ON FRAGS TO FINE-TUNE");
         sprintf(s,"Fighters   %d",capacity);button(0,36,92,140,34,s,1);
         name(1,serverMap,s,sizeof(s));button(1,184,92,130,34,s,1);
         sprintf(s,"Starting bots   %d",startingBots);button(2,322,92,154,34,s,1);
+        if(serverTeams)sprintf(s,"%d Teams",serverTeams);else sprintf(s,"Free for all");
+        button(15,36,130,140,30,s,1);
+        if(fragLimit)sprintf(s,"Frags   %d",fragLimit);else sprintf(s,"Unlimited");
+        button(16,184,130,130,30,s,1);
+        sprintf(s,"Balance   %s",balanceTeams?"On":"Off");button(17,322,130,154,30,s,serverTeams!=0);
         for(i=0;i<startingBots;i++){
             char fighterName[40]="Default";
             if(botFighter[i]>=0)name(0,botFighter[i],fighterName,sizeof(fighterName));
             sprintf(s,"%d  %s  /  %s",i+1,fighterName,levels[(botLevels>>(3*i))&7]);
-            button(3+i,36+224*(i%2),138+37*(i/2),216,32,s,1);
+            if(serverTeams){
+                char team[10]="Auto";
+                if(botTeam[i])sprintf(team,"T%d",botTeam[i]);
+                sprintf(s,"%s  %s / %s",team,fighterName,levels[(botLevels>>(3*i))&7]);
+            }
+            button(3+i,36+224*(i%2),164+32*(i/2),216,29,s,1);
         }
-        text(256,330,"L1 / R1: change bot fighter    Confirm: change difficulty",.62f,435,3);
+        text(256,330,"L1/R1 fighter     L2/R2 team     Confirm difficulty",.62f,435,3);
         button(14,36,357,140,33,"Back",1);button(13,184,357,292,33,"Start server",1);
     }
 }
